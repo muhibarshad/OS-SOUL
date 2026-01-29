@@ -1,0 +1,22 @@
+[package]
+name = "uds-daemon"
+version = "0.1.0"
+edition = "2021"
+authors = ["Your Name <your.email@example.com>"]
+description = "UDS Daemon - Background service for OS Soul Transporter"
+
+[[bin]]
+name = "uds-daemon"
+path = "src/main.rs"
+
+[dependencies]
+uds-core = { path = "../uds-core" }
+uds-api = { path = "../uds-api" }
+tokio = { workspace = true }
+axum = { workspace = true }
+sqlx = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+nix = { workspace = true }
+dbus = { workspace = true }

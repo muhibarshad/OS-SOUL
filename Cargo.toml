@@ -1,0 +1,50 @@
+[workspace]
+members = [
+    "core/uds-cli",
+    "core/uds-daemon", 
+    "core/uds-core",
+    "core/uds-api"
+]
+resolver = "2"
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1.0", features = ["full"] }
+tokio-util = "0.7"
+
+# CLI
+clap = { version = "4.0", features = ["derive"] }
+crossterm = "0.27"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Database
+sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "sqlite", "chrono", "uuid"] }
+
+# HTTP
+axum = "0.7"
+reqwest = { version = "0.11", features = ["json"] }
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.0", features = ["v4", "serde"] }
+
+# System
+nix = "0.27"
+dbus = "0.9"
+
+# Config
+config = "0.14"
+
+# Testing
+mockall = "0.11"

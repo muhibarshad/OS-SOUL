@@ -1,0 +1,15 @@
+[package]
+name = "uds-api"
+version = "0.1.0"
+edition = "2021"
+authors = ["Your Name <your.email@example.com>"]
+description = "UDS API - HTTP API for OS Soul Transporter"
+
+[dependencies]
+uds-core = { path = "../uds-core" }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }

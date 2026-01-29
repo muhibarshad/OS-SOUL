@@ -1,0 +1,19 @@
+[package]
+name = "uds-cli"
+version = "0.1.0"
+edition = "2021"
+authors = ["Your Name <your.email@example.com>"]
+description = "UDS CLI - OS Soul Transporter Command Line Interface"
+
+[[bin]]
+name = "uds"
+path = "src/main.rs"
+
+[dependencies]
+uds-core = { path = "../uds-core" }
+uds-api = { path = "../uds-api" }
+clap = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

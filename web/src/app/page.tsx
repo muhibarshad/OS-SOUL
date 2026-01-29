@@ -1,101 +1,193 @@
-import Image from "next/image";
+'use client'
 
-export default function Home() {
+import { DashboardLayout } from '@/components/layout/dashboard-layout'
+import { SystemStatusCard } from '@/components/dashboard/system-status-card'
+import { ActivityTimeline } from '@/components/dashboard/activity-timeline'
+import { QuickActionsCard } from '@/components/dashboard/quick-actions-card'
+import { useWebSocket } from '@/lib/websocket'
+import { useQueryClient } from '@tanstack/react-query'
+import { motion } from 'framer-motion'
+import { useEffect } from 'react'
+import { toast } from 'sonner'
+
+export default function DashboardPage() {
+  const { messages } = useWebSocket()
+  const queryClient = useQueryClient()
+
+  // Handle real-time WebSocket events
+  useEffect(() => {
+    if (messages.length === 0) return
+
+    const latestMessage = messages[messages.length - 1]
+    
+    // Show toast notifications for events
+    switch (latestMessage.type) {
+      case 'snapshot_started':
+        toast.info('Snapshot capture started')
+        break
+      case 'snapshot_completed':
+        toast.success('Snapshot completed successfully')
+        // Invalidate queries to refresh data
+        queryClient.invalidateQueries({ queryKey: ['snapshots'] })
+        queryClient.invalidateQueries({ queryKey: ['status'] })
+        queryClient.invalidateQueries({ queryKey: ['activity'] })
+        break
+      case 'snapshot_failed':
+        toast.error('Snapshot capture failed')
+        queryClient.invalidateQueries({ queryKey: ['activity'] })
+        break
+      case 'sync_started':
+        toast.info('Sync operation started')
+        queryClient.invalidateQueries({ queryKey: ['status'] })
+        break
+      case 'sync_completed':
+        toast.success('Sync completed successfully')
+        queryClient.invalidateQueries({ queryKey: ['status'] })
+        queryClient.invalidateQueries({ queryKey: ['activity'] })
+        break
+      case 'sync_failed':
+        toast.error('Sync operation failed')
+        queryClient.invalidateQueries({ queryKey: ['status'] })
+        queryClient.invalidateQueries({ queryKey: ['activity'] })
+        break
+      case 'sync_progress':
+        // Update sync progress in real-time
+        queryClient.invalidateQueries({ queryKey: ['status'] })
+        break
+    }
+  }, [messages, queryClient])
+
   return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+    <DashboardLayout>
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.5 }}
+        className="space-y-6"
+      >
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+        >
+          <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
+          <p className="text-muted-foreground">
+            Monitor your development environment and manage snapshots
+          </p>
+        </motion.div>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+        {/* Main Grid - 3 Column Responsive Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* System Status Card - Left Column */}
+          <div className="lg:col-span-1">
+            <SystemStatusCard />
+          </div>
+
+          {/* Recent Activity Timeline - Middle Column */}
+          <div className="lg:col-span-1">
+            <ActivityTimeline />
+          </div>
+
+          {/* Quick Actions - Right Column */}
+          <div className="lg:col-span-1">
+            <QuickActionsCard />
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+
+        {/* Additional Dashboard Widgets */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.3 }}
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
         >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
-  );
+          {/* Quick Metrics Cards */}
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            transition={{ type: "spring", stiffness: 300 }}
+            className="p-4 bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-950 dark:to-blue-900 rounded-lg border"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Storage Used</p>
+                <p className="text-2xl font-bold">2.4 GB</p>
+              </div>
+              <div className="w-12 h-12 bg-blue-500 rounded-lg flex items-center justify-center">
+                <motion.div
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
+                >
+                  📊
+                </motion.div>
+              </div>
+            </div>
+          </motion.div>
+
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            transition={{ type: "spring", stiffness: 300 }}
+            className="p-4 bg-gradient-to-br from-green-50 to-green-100 dark:from-green-950 dark:to-green-900 rounded-lg border"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Sync Health</p>
+                <p className="text-2xl font-bold">98%</p>
+              </div>
+              <div className="w-12 h-12 bg-green-500 rounded-lg flex items-center justify-center">
+                <motion.div
+                  animate={{ scale: [1, 1.1, 1] }}
+                  transition={{ duration: 2, repeat: Infinity }}
+                >
+                  ✅
+                </motion.div>
+              </div>
+            </div>
+          </motion.div>
+
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            transition={{ type: "spring", stiffness: 300 }}
+            className="p-4 bg-gradient-to-br from-purple-50 to-purple-100 dark:from-purple-950 dark:to-purple-900 rounded-lg border"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Active Machines</p>
+                <p className="text-2xl font-bold">1</p>
+              </div>
+              <div className="w-12 h-12 bg-purple-500 rounded-lg flex items-center justify-center">
+                <motion.div
+                  animate={{ y: [0, -2, 0] }}
+                  transition={{ duration: 1.5, repeat: Infinity }}
+                >
+                  💻
+                </motion.div>
+              </div>
+            </div>
+          </motion.div>
+
+          <motion.div
+            whileHover={{ scale: 1.02 }}
+            transition={{ type: "spring", stiffness: 300 }}
+            className="p-4 bg-gradient-to-br from-orange-50 to-orange-100 dark:from-orange-950 dark:to-orange-900 rounded-lg border"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-muted-foreground">Uptime</p>
+                <p className="text-2xl font-bold">24h</p>
+              </div>
+              <div className="w-12 h-12 bg-orange-500 rounded-lg flex items-center justify-center">
+                <motion.div
+                  animate={{ rotate: [0, 10, -10, 0] }}
+                  transition={{ duration: 3, repeat: Infinity }}
+                >
+                  ⏱️
+                </motion.div>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      </motion.div>
+    </DashboardLayout>
+  )
 }

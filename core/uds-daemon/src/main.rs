@@ -1,8 +1,9 @@
 use anyhow::Result;
+use tracing_subscriber::fmt;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::init();
+    fmt::init();
     
     println!("UDS Daemon starting...");
     

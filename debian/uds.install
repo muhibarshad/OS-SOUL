@@ -1,0 +1,9 @@
+usr/bin/uds usr/bin/
+usr/bin/uds-daemon usr/bin/
+usr/share/uds usr/share/
+etc/uds etc/
+lib/systemd/user/uds.service lib/systemd/user/
+usr/share/man/man1/* usr/share/man/man1/
+usr/share/bash-completion/completions/* usr/share/bash-completion/completions/
+usr/share/zsh/vendor-completions/* usr/share/zsh/vendor-completions/
+usr/share/fish/vendor_completions.d/* usr/share/fish/vendor_completions.d/

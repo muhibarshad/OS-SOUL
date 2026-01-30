@@ -1,0 +1,45 @@
+[Unit]
+Description=UDS Daemon - Background monitoring and synchronization service
+Documentation=man:uds-daemon(8)
+After=network.target
+Wants=network.target
+PartOf=uds.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/uds-daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=30
+
+# Run as the user who owns the service
+User=%i
+Group=%i
+Environment=HOME=/home/%i
+Environment=RUST_LOG=info
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# Security settings
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/home/%i/.uds /tmp /var/lib/uds
+
+# Network access
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+# File system access
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=default.target

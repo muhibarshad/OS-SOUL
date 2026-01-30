@@ -1,0 +1,2 @@
+usr/bin/uds-daemon usr/bin/
+lib/systemd/user/uds-daemon.service lib/systemd/user/

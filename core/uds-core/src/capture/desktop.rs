@@ -381,7 +381,8 @@ impl DesktopCapture {
         let content = fs::read(&file_path).await
             .map_err(|e| UdsError::Io(format!("Failed to read wallpaper file: {}", e)))?;
         
-        let mut hasher = sha2::{Sha256, Digest};
+        use sha2::{Sha256, Digest};
+        let mut hasher = Sha256::new();
         hasher.update(&content);
         let sha256_hash = format!("{:x}", hasher.finalize());
 
@@ -554,7 +555,8 @@ impl DesktopCapture {
         let content = fs::read(src_path).await
             .map_err(|e| UdsError::Io(format!("Failed to read font file: {}", e)))?;
         
-        let mut hasher = sha2::{Sha256, Digest};
+        use sha2::{Sha256, Digest};
+        let mut hasher = Sha256::new();
         hasher.update(&content);
         let sha256_hash = format!("{:x}", hasher.finalize());
 

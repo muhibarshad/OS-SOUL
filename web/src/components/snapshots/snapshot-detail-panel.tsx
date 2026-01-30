@@ -144,7 +144,7 @@ export function SnapshotDetailPanel({ snapshotId, onClose }: SnapshotDetailPanel
               <HardDrive className="h-4 w-4 text-muted-foreground" />
               <div>
                 <p className="text-sm text-muted-foreground">Size</p>
-                <p className="font-medium">{(snapshot.size / 1024 / 1024).toFixed(1)} MB</p>
+                <p className="font-medium">{((snapshot.size || 0) / 1024 / 1024).toFixed(1)} MB</p>
               </div>
             </div>
           </div>
@@ -161,7 +161,7 @@ export function SnapshotDetailPanel({ snapshotId, onClose }: SnapshotDetailPanel
               <FileText className="h-4 w-4 text-muted-foreground" />
               <div>
                 <p className="text-sm text-muted-foreground">Files</p>
-                <p className="font-medium">{snapshot.file_count.toLocaleString()}</p>
+                <p className="font-medium">{(snapshot.file_count || 0).toLocaleString()}</p>
               </div>
             </div>
           </div>
@@ -265,19 +265,19 @@ export function SnapshotDetailPanel({ snapshotId, onClose }: SnapshotDetailPanel
             <div className="grid grid-cols-3 gap-4 text-center">
               <div className="p-3 bg-green-50 dark:bg-green-950 rounded-lg">
                 <p className="text-2xl font-bold text-green-600">
-                  +{snapshot.diff_summary.added_packages}
+                  +{snapshot.diff_summary?.added_packages || 0}
                 </p>
                 <p className="text-sm text-muted-foreground">Added Packages</p>
               </div>
               <div className="p-3 bg-red-50 dark:bg-red-950 rounded-lg">
                 <p className="text-2xl font-bold text-red-600">
-                  -{snapshot.diff_summary.removed_packages}
+                  -{snapshot.diff_summary?.removed_packages || 0}
                 </p>
                 <p className="text-sm text-muted-foreground">Removed Packages</p>
               </div>
               <div className="p-3 bg-yellow-50 dark:bg-yellow-950 rounded-lg">
                 <p className="text-2xl font-bold text-yellow-600">
-                  ~{snapshot.diff_summary.modified_files}
+                  ~{snapshot.diff_summary?.modified_files || 0}
                 </p>
                 <p className="text-sm text-muted-foreground">Modified Files</p>
               </div>

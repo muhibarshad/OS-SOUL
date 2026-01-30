@@ -6,11 +6,16 @@ import { SnapshotsFilterBar } from '@/components/snapshots/snapshots-filter-bar'
 import { SnapshotsTimeline } from '@/components/snapshots/snapshots-timeline'
 import { SnapshotDetailPanel } from '@/components/snapshots/snapshot-detail-panel'
 import { SnapshotComparison } from '@/components/snapshots/snapshot-comparison'
+import { ConnectionStatus } from '@/components/shared/connection-status'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Snapshot } from '@/types'
-import { GitCompare, X } from 'lucide-react'
+import { useWebSocketContext } from '@/components/providers/websocket-provider'
+import { useQueryClient } from '@tanstack/react-query'
+import { GitCompare, X, Camera, Sparkles } from 'lucide-react'
+import { toast } from 'sonner'
 
 export default function SnapshotsPage() {
   const [filters, setFilters] = useState<{
@@ -24,6 +29,50 @@ export default function SnapshotsPage() {
   const [compareMode, setCompareMode] = useState(false)
   const [selectedForComparison, setSelectedForComparison] = useState<string[]>([])
   const [showComparison, setShowComparison] = useState(false)
+  const [newSnapshotBanner, setNewSnapshotBanner] = useState<string | null>(null)
+
+  const { lastMessage } = useWebSocketContext()
+  const queryClient = useQueryClient()
+
+  // Handle real-time WebSocket events
+  useEffect(() => {
+    if (!lastMessage) return
+
+    switch (lastMessage.type) {
+      case 'snapshot_started':
+        toast.info('Creating snapshot...', {
+          description: lastMessage.data.description || 'Capturing system state'
+        })
+        break
+      case 'snapshot_progress':
+        const progress = lastMessage.data.progress || 0
+        toast.loading(`Snapshot progress: ${progress}%`, {
+          id: 'snapshot-progress',
+          duration: Infinity
+        })
+        break
+      case 'snapshot_created':
+        toast.dismiss('snapshot-progress')
+        toast.success('New snapshot created!', {
+          description: `${lastMessage.data.description || 'Untitled'} is now available`,
+          duration: 5000
+        })
+        
+        // Show banner for new snapshot
+        setNewSnapshotBanner(lastMessage.data.id)
+        setTimeout(() => setNewSnapshotBanner(null), 10000)
+        
+        // Invalidate queries to refresh the list
+        queryClient.invalidateQueries({ queryKey: ['snapshots'] })
+        queryClient.invalidateQueries({ queryKey: ['status'] })
+        break
+      case 'error':
+        toast.error('Snapshot operation failed', {
+          description: lastMessage.data.message || 'Please try again'
+        })
+        break
+    }
+  }, [lastMessage, queryClient])
 
   const handleSelectSnapshot = (snapshot: Snapshot) => {
     setSelectedSnapshot(snapshot)
@@ -75,6 +124,47 @@ export default function SnapshotsPage() {
         transition={{ duration: 0.5 }}
         className="space-y-6"
       >
+        {/* New Snapshot Banner */}
+        <AnimatePresence>
+          {newSnapshotBanner && (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-8 h-8 bg-green-100 dark:bg-green-800 rounded-full">
+                    <Sparkles className="h-4 w-4 text-green-600 dark:text-green-400" />
+                  </div>
+                  <div>
+                    <p className="font-medium text-green-800 dark:text-green-200">
+                      New Snapshot Available
+                    </p>
+                    <p className="text-sm text-green-600 dark:text-green-400">
+                      A new snapshot has just been created and is ready to view
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    // Find and select the new snapshot
+                    queryClient.invalidateQueries({ queryKey: ['snapshots'] }).then(() => {
+                      // This would ideally select the specific snapshot
+                      setNewSnapshotBanner(null)
+                    })
+                  }}
+                >
+                  View Now
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -20 }}
@@ -85,16 +175,11 @@ export default function SnapshotsPage() {
           <div>
             <h1 className="text-3xl font-bold tracking-tight">Snapshots</h1>
             <p className="text-muted-foreground">
-              View and manage your development environment snapshots
+              Manage and compare system snapshots with real-time updates
             </p>
           </div>
-          <div className="flex gap-2">
-            {compareMode && selectedForComparison.length === 2 && (
-              <Button onClick={handleStartComparison} className="gap-2">
-                <GitCompare className="h-4 w-4" />
-                Compare Selected
-              </Button>
-            )}
+          <div className="flex items-center gap-3">
+            <ConnectionStatus />
             <CreateSnapshotDialog />
           </div>
         </motion.div>

@@ -1,0 +1,39 @@
+Source: uds
+Section: utils
+Priority: optional
+Maintainer: UDS Team <team@uds.dev>
+Build-Depends: debhelper (>= 12), cargo (>= 1.70), rustc (>= 1.70)
+Standards-Version: 4.6.0
+Homepage: https://github.com/uds/uds
+
+Package: uds
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, git, dconf-cli, libsqlite3-0, systemd
+Recommends: build-essential, curl, wget
+Suggests: docker.io, podman
+Description: OS Soul Transporter - Ubuntu development environment synchronization
+ UDS captures your entire Ubuntu setup including packages, configurations,
+ and desktop settings, allowing you to clone your environment to any machine
+ in minutes.
+ .
+ Features:
+  - Complete system snapshot and restore
+  - Package management across different Ubuntu versions
+  - Desktop settings and configuration synchronization
+  - Real-time WebSocket monitoring
+  - Web-based management interface
+  - CLI and daemon services
+ .
+ Perfect for developers who need consistent development environments
+ across multiple machines or for system administrators managing
+ standardized Ubuntu deployments.
+
+Package: uds-daemon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, uds (= ${binary:Version}), systemd
+Description: UDS Daemon service
+ Background daemon service for UDS that handles real-time monitoring,
+ automatic synchronization, and WebSocket communication for the web
+ interface. This package provides the systemd service and background
+ processes that keep your UDS installation running and monitoring for
+ changes.

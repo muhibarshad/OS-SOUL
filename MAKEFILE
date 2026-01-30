@@ -1,0 +1,269 @@
+# UDS Makefile
+# OS Soul Transporter - Build and Package Management
+
+.PHONY: help build test clean install uninstall package deb repo release docker
+
+# Default target
+help:
+	@echo "UDS (OS Soul Transporter) - Build and Package Management"
+	@echo ""
+	@echo "Available targets:"
+	@echo "  help        - Show this help message"
+	@echo "  build       - Build all binaries"
+	@echo "  test        - Run tests"
+	@echo "  clean       - Clean build artifacts"
+	@echo "  install     - Install from source"
+	@echo "  uninstall   - Uninstall from system"
+	@echo "  package     - Create all packages"
+	@echo "  deb         - Build Debian package"
+	@echo "  repo        - Setup APT repository"
+	@echo "  release     - Create release"
+	@echo "  docker      - Build Docker image"
+	@echo "  dev         - Development setup"
+	@echo "  lint        - Run linting"
+	@echo "  format      - Format code"
+	@echo ""
+	@echo "Examples:"
+	@echo "  make build"
+	@echo "  make deb"
+	@echo "  make package"
+
+# Variables
+VERSION := $(shell grep '^version = ' Cargo.toml | head -1 | cut -d '"' -f 2)
+ARCH := $(shell uname -m | sed 's/x86_64/amd64/')
+BUILD_DIR := target/release
+PACKAGE_NAME := uds
+DEB_PACKAGE := $(PACKAGE_NAME)_$(VERSION)_$(ARCH).deb
+
+# Build targets
+build:
+	@echo "🔨 Building UDS v$(VERSION)..."
+	cargo build --release --bins
+	@echo "✅ Build completed"
+
+build-web:
+	@echo "🌐 Building web interface..."
+	cd web && npm ci && npm run build
+	@echo "✅ Web interface built"
+
+build-all: build build-web
+
+# Test targets
+test:
+	@echo "🧪 Running tests..."
+	cargo test --all-features
+	@echo "✅ Tests passed"
+
+test-web:
+	@echo "🧪 Running web tests..."
+	cd web && npm test
+	@echo "✅ Web tests passed"
+
+test-all: test test-web
+
+# Development targets
+dev:
+	@echo "🛠️  Setting up development environment..."
+	cargo install cargo-watch cargo-audit
+	cd web && npm install
+	@echo "✅ Development environment ready"
+
+dev-watch:
+	@echo "👀 Watching for changes..."
+	cargo watch -x 'run --bin uds-cli --'
+
+dev-web:
+	@echo "🌐 Starting web development server..."
+	cd web && npm run dev
+
+# Code quality
+lint:
+	@echo "🔍 Running linting..."
+	cargo fmt --all -- --check
+	cargo clippy --all-features -- -D warnings
+	@echo "✅ Linting passed"
+
+format:
+	@echo "📝 Formatting code..."
+	cargo fmt --all
+	cd web && npm run format
+	@echo "✅ Code formatted"
+
+audit:
+	@echo "🔒 Running security audit..."
+	cargo audit
+	cd web && npm audit
+	@echo "✅ Security audit completed"
+
+# Clean targets
+clean:
+	@echo "🧹 Cleaning build artifacts..."
+	cargo clean
+	cd web && rm -rf dist node_modules/.cache
+	rm -rf build-deb apt-repo
+	@echo "✅ Clean completed"
+
+clean-web:
+	@echo "🧹 Cleaning web artifacts..."
+	cd web && rm -rf dist
+	@echo "✅ Web artifacts cleaned"
+
+# Installation targets
+install: build
+	@echo "📦 Installing UDS..."
+	sudo cp $(BUILD_DIR)/uds-cli /usr/local/bin/uds
+	sudo cp $(BUILD_DIR)/uds-daemon /usr/local/bin/
+	sudo mkdir -p /etc/uds /var/lib/uds /var/log/uds
+	sudo cp config/default.yaml /etc/uds/
+	@echo "✅ Installation completed"
+
+uninstall:
+	@echo "🗑️  Uninstalling UDS..."
+	sudo rm -f /usr/local/bin/uds /usr/local/bin/uds-daemon
+	sudo rm -rf /etc/uds /var/lib/uds /var/log/uds
+	@echo "✅ Uninstallation completed"
+
+# Packaging targets
+package: deb
+	@echo "📦 All packages created"
+
+deb: build-web
+	@echo "📦 Building Debian package..."
+	./build-deb.sh
+	@echo "✅ Debian package created: $(DEB_PACKAGE)"
+
+# Repository targets
+repo-init:
+	@echo "📁 Initializing APT repository..."
+	./setup-apt-repo.sh init
+
+repo-add: deb
+	@echo "📦 Adding package to repository..."
+	./setup-apt-repo.sh add-package $(DEB_PACKAGE)
+	./setup-apt-repo.sh generate-packages
+	./setup-apt-repo.sh create-release
+	@echo "✅ Package added to repository"
+
+repo-github: repo-add
+	@echo "🌐 Creating GitHub Pages structure..."
+	./setup-apt-repo.sh create-github-pages
+	@echo "✅ GitHub Pages structure created"
+
+# Release targets
+release-check:
+	@echo "🔍 Checking release readiness..."
+	@echo "Version: $(VERSION)"
+	@echo "Architecture: $(ARCH)"
+	@test -n "$(VERSION)" || (echo "❌ Version not found" && exit 1)
+	@echo "✅ Release check passed"
+
+release-local: release-check package
+	@echo "🚀 Creating local release..."
+	mkdir -p release
+	cp $(DEB_PACKAGE) release/
+	cp target/release/uds-cli release/
+	cp target/release/uds-daemon release/
+	cd release && tar -czf uds-$(ARCH).tar.gz uds-cli uds-daemon
+	@echo "✅ Local release created in release/"
+
+# Docker targets
+docker-build:
+	@echo "🐳 Building Docker image..."
+	docker build -t uds:$(VERSION) .
+	docker tag uds:$(VERSION) uds:latest
+	@echo "✅ Docker image built"
+
+docker-run: docker-build
+	@echo "🐳 Running Docker container..."
+	docker run -it --rm -p 3001:3001 uds:$(VERSION)
+
+# Utility targets
+version:
+	@echo "UDS Version: $(VERSION)"
+	@echo "Architecture: $(ARCH)"
+	@echo "Rust Version: $(shell rustc --version)"
+	@echo "Node Version: $(shell node --version 2>/dev/null || echo 'Not installed')"
+
+info: version
+	@echo "Build Directory: $(BUILD_DIR)"
+	@echo "Package Name: $(PACKAGE_NAME)"
+	@echo "Debian Package: $(DEB_PACKAGE)"
+
+# Quick start targets
+quick-install:
+	@echo "🚀 Quick install from source..."
+	$(MAKE) build
+	$(MAKE) install
+	@echo "✅ Quick install completed"
+
+quick-test:
+	@echo "🧪 Quick test..."
+	$(MAKE) build
+	$(MAKE) test
+	@echo "✅ Quick test completed"
+
+# CI/CD targets
+ci: lint test-all
+	@echo "✅ CI pipeline completed"
+
+cd: ci package
+	@echo "✅ CD pipeline completed"
+
+# Development shortcuts
+w: dev-watch
+s: dev-web
+b: build
+t: test
+c: clean
+
+# Advanced targets
+benchmark:
+	@echo "⚡ Running benchmarks..."
+	cargo bench
+
+docs:
+	@echo "📚 Building documentation..."
+	cargo doc --no-deps --open
+
+docs-serve:
+	@echo "📚 Serving documentation..."
+	cargo doc --no-deps
+	cargo doc --no-deps --open
+
+# Security targets
+security: audit
+	@echo "🔒 Security checks completed"
+
+# Performance targets
+profile:
+	@echo "📊 Running performance profiling..."
+	cargo build --release
+	perf record --call-graph=dwarf $(BUILD_DIR)/uds-cli --help
+
+# Backup targets
+backup-config:
+	@echo "💾 Backing up configuration..."
+	tar -czf uds-config-backup-$(shell date +%Y%m%d).tar.gz config/ debian/ packaging/
+	@echo "✅ Configuration backed up"
+
+# Help for specific areas
+help-build:
+	@echo "Build Targets:"
+	@echo "  build       - Build all binaries"
+	@echo "  build-web   - Build web interface"
+	@echo "  build-all   - Build everything"
+
+help-package:
+	@echo "Package Targets:"
+	@echo "  deb         - Build Debian package"
+	@echo "  package     - Create all packages"
+	@echo "  repo-init   - Initialize APT repository"
+	@echo "  repo-add    - Add package to repository"
+
+help-dev:
+	@echo "Development Targets:"
+	@echo "  dev         - Setup development environment"
+	@echo "  dev-watch   - Watch for changes"
+	@echo "  dev-web     - Start web dev server"
+	@echo "  lint        - Run linting"
+	@echo "  format      - Format code"

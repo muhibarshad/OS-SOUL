@@ -1,0 +1,131 @@
+# UDS Configuration File
+# Default configuration for UDS (OS Soul Transporter)
+
+# Database settings
+database:
+  path: "~/.uds/uds.db"
+  backup_enabled: true
+  backup_interval: "24h"
+  max_backups: 7
+
+# Snapshot settings
+snapshots:
+  default_path: "~/.uds/snapshots"
+  compression: "gzip"
+  encryption_enabled: false
+  include_system_packages: true
+  include_flatpak: true
+  include_snap: true
+  include_desktop_settings: true
+  include_dotfiles: true
+  exclude_patterns:
+    - "*.tmp"
+    - "*.log"
+    - "cache/*"
+    - ".cache/*"
+    - "node_modules/*"
+    - "target/*"
+
+# Synchronization settings
+sync:
+  auto_sync: false
+  sync_interval: "1h"
+  conflict_resolution: "prompt"  # prompt, local, remote
+  max_file_size: "100MB"
+  exclude_system_files: true
+
+# Web interface settings
+web:
+  host: "localhost"
+  port: 3001
+  enable_auth: false
+  session_timeout: "24h"
+  max_upload_size: "50MB"
+
+# Daemon settings
+daemon:
+  log_level: "info"
+  log_file: "~/.uds/logs/uds-daemon.log"
+  max_log_size: "10MB"
+  max_log_files: 5
+  enable_websocket: true
+  websocket_port: 8888
+
+# Package management
+packages:
+  managers:
+    - "apt"
+    - "snap"
+    - "flatpak"
+  include_recommends: true
+  auto_update_index: true
+
+# Desktop settings
+desktop:
+  capture_gsettings: true
+  capture_dconf: true
+  capture_wallpaper: true
+  capture_themes: true
+  capture_extensions: true
+  capture_shortcuts: true
+
+# Git integration
+git:
+  enabled: true
+  auto_commit: true
+  commit_message_template: "UDS snapshot: {timestamp}"
+  remote_name: "origin"
+  branch: "main"
+
+# Security settings
+security:
+  encryption_algorithm: "AES-256-GCM"
+  key_derivation: "PBKDF2"
+  password_iterations: 100000
+  secure_delete: true
+
+# Performance settings
+performance:
+  max_concurrent_operations: 4
+  chunk_size: "1MB"
+  memory_limit: "512MB"
+  temp_dir: "/tmp/uds"
+
+# Network settings
+network:
+  timeout: "30s"
+  retry_attempts: 3
+  retry_delay: "5s"
+  proxy_url: null
+
+# Notification settings
+notifications:
+  enable_desktop: true
+  enable_email: false
+  email_smtp: null
+  email_from: null
+  email_to: null
+
+# Backup settings
+backup:
+  remote_enabled: false
+  remote_type: null  # s3, ftp, ssh
+  remote_url: null
+  remote_credentials: null
+  compression_level: 6
+
+# Logging settings
+logging:
+  level: "info"
+  format: "json"
+  file_path: "~/.uds/logs/uds.log"
+  max_file_size: "10MB"
+  max_files: 5
+  console_output: true
+
+# Development settings (only used in development mode)
+development:
+  debug_mode: false
+  mock_data: false
+  verbose_logging: false
+  enable_profiling: false

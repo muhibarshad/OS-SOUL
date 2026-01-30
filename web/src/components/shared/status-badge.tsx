@@ -19,7 +19,7 @@ const statusConfig = {
 }
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
-  const config = statusConfig[status]
+  const config = statusConfig[status] || { variant: 'outline' as const, label: status || 'Unknown' }
   
   return (
     <Badge variant={config.variant} className={cn(className)}>

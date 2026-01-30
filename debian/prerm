@@ -1,0 +1,34 @@
+#!/bin/bash
+set -e
+
+case "$1" in
+    remove|upgrade|deconfigure)
+        # Stop user services before removal
+        for user_home in /home/*/; do
+            if [ -d "$user_home" ] && [ "$(basename "$user_home")" != "lost+found" ]; then
+                username=$(basename "$user_home")
+                if id "$username" >/dev/null 2>&1; then
+                    # Stop user services
+                    systemctl --user stop uds-daemon.service 2>/dev/null || true
+                    systemctl --user stop uds.service 2>/dev/null || true
+                fi
+            fi
+        done
+        
+        # Stop system services
+        systemctl stop uds-daemon.service 2>/dev/null || true
+        systemctl stop uds.service 2>/dev/null || true
+        ;;
+    
+    failed-upgrade)
+        ;;
+    
+    *)
+        echo "prerm called with unknown argument \`$1'" >&2
+        exit 1
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

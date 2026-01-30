@@ -1,6 +1,5 @@
-"use client"
-"use client"
-"use client"
+'use client'
+
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/lib/store'
 import { Header } from './header'

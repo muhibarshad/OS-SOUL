@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  uds:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: uds-daemon
+    ports:
+      - "3001:3001"    # Web interface
+      - "8888:8888"    # WebSocket API
+    volumes:
+      - uds_data:/home/uds/.uds
+      - uds_logs:/var/log/uds
+      - uds_snapshots:/home/uds/.uds/snapshots
+      - /var/run/docker.sock:/var/run/docker.sock  # For Docker integration
+    environment:
+      - RUST_LOG=info
+      - UDS_CONFIG_PATH=/etc/uds/default.yaml
+      - UDS_DATA_PATH=/home/uds/.uds
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - uds-network
+
+  uds-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: uds-web
+    ports:
+      - "3002:3001"    # Alternative web interface port
+    volumes:
+      - uds_data:/home/uds/.uds
+      - uds_logs:/var/log/uds
+    environment:
+      - RUST_LOG=info
+      - UDS_CONFIG_PATH=/etc/uds/default.yaml
+      - UDS_DATA_PATH=/home/uds/.uds
+    command: ["uds", "daemon", "start", "--web-port", "3001"]
+    depends_on:
+      - uds
+    restart: unless-stopped
+    networks:
+      - uds-network
+
+  # Optional: PostgreSQL for enhanced storage
+  uds-db:
+    image: postgres:15-alpine
+    container_name: uds-postgres
+    environment:
+      - POSTGRES_DB=uds
+      - POSTGRES_USER=uds
+      - POSTGRES_PASSWORD=uds_password
+    volumes:
+      - uds_db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    networks:
+      - uds-network
+    profiles:
+      - with-db
+
+  # Optional: Redis for caching
+  uds-redis:
+    image: redis:7-alpine
+    container_name: uds-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - uds_redis_data:/data
+    restart: unless-stopped
+    networks:
+      - uds-network
+    profiles:
+      - with-redis
+
+  # Optional: Nginx reverse proxy
+  uds-nginx:
+    image: nginx:alpine
+    container_name: uds-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - uds
+    restart: unless-stopped
+    networks:
+      - uds-network
+    profiles:
+      - with-nginx
+
+volumes:
+  uds_data:
+    driver: local
+  uds_logs:
+    driver: local
+  uds_snapshots:
+    driver: local
+  uds_db_data:
+    driver: local
+  uds_redis_data:
+    driver: local
+
+networks:
+  uds-network:
+    driver: bridge

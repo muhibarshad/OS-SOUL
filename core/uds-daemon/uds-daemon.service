@@ -1,0 +1,37 @@
+[Unit]
+Description=UDS Background Sync Daemon
+Documentation=https://github.com/uds/uds-daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%u
+Group=%u
+ExecStart=/usr/bin/uds-daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=uds-daemon
+
+# Security settings
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=%h/.uds
+PrivateTmp=true
+
+# Resource limits
+LimitNOFILE=65536
+MemoryMax=512M
+CPUQuota=50%
+
+# Environment
+Environment=RUST_LOG=info
+Environment=UDS_CONFIG_DIR=%h/.config/uds
+
+[Install]
+WantedBy=default.target
+Also=uds-daemon.socket

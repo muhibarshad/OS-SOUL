@@ -1,5 +1,5 @@
 import { DashboardLayout } from '@/components/layout/dashboard-layout'
-import { MachinesList } from '@/components/machines/machines-list'
+import { MachinesOverview } from '@/components/machines/machines-overview'
 
 export default function MachinesPage() {
   return (
@@ -8,11 +8,11 @@ export default function MachinesPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Machines</h1>
           <p className="text-muted-foreground">
-            View all machines and their snapshot history
+            Manage and sync across multiple machines
           </p>
         </div>
 
-        <MachinesList />
+        <MachinesOverview />
       </div>
     </DashboardLayout>
   )

@@ -140,3 +140,35 @@ export function useChartData() {
     refetchInterval: 60000,
   })
 }
+
+export function useSettings() {
+  return useQuery({
+    queryKey: ['settings'],
+    queryFn: () => udsClient.getSettings(),
+    refetchInterval: 300000, // 5 minutes
+  })
+}
+
+export function useVaultStatus() {
+  return useQuery({
+    queryKey: ['vault-status'],
+    queryFn: () => udsClient.getVaultStatus(),
+    refetchInterval: 30000, // 30 seconds
+  })
+}
+
+export function useVaultSecrets() {
+  return useQuery({
+    queryKey: ['vault-secrets'],
+    queryFn: () => udsClient.getVaultSecrets(),
+    refetchInterval: 60000, // 1 minute
+  })
+}
+
+export function useVaultAuditLog() {
+  return useQuery({
+    queryKey: ['vault-audit-log'],
+    queryFn: () => udsClient.getVaultAuditLog(),
+    refetchInterval: 60000, // 1 minute
+  })
+}

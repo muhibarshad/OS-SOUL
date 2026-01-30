@@ -88,7 +88,7 @@ const formatFileSize = (bytes: number): string => {
 }
 
 export function FileViewer({ snapshotId, filePath, fileNode, onClose }: FileViewerProps) {
-  const { data: fileContent, isLoading } = useFileContent(snapshotId, filePath)
+  const { data: fileContent, isLoading, error } = useFileContent(snapshotId, filePath)
   const { data: fileHistory } = useFileHistory(snapshotId, filePath)
   const [isEditing, setIsEditing] = useState(false)
   const [editedContent, setEditedContent] = useState('')
@@ -177,8 +177,10 @@ export function FileViewer({ snapshotId, filePath, fileNode, onClose }: FileView
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
       toast.success('File downloaded')
-    } catch (error) {
-      toast.error('Failed to download file')
+    } catch (err) {
+      toast.error('Failed to download file', {
+        description: err instanceof Error ? err.message : 'Unknown error'
+      })
     }
   }
 

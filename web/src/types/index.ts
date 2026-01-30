@@ -47,9 +47,16 @@ export interface Machine {
   id: string
   hostname: string
   os: string
+  os_version?: string
+  kernel_version?: string
   arch: string
   last_seen: string
+  last_sync?: string
   snapshot_count: number
+  package_count?: number
+  sync_status?: 'idle' | 'syncing' | 'error' | 'completed'
+  ip_address?: string
+  is_unique_to_machine?: boolean
 }
 
 export interface Package {
@@ -69,6 +76,7 @@ export interface Package {
   remote?: string // for flatpak
   ppa?: string // for apt
   architecture?: string
+  is_unique_to_machine?: boolean
 }
 
 export interface PackageStats {
@@ -223,4 +231,88 @@ export interface ChartData {
   files: number
   packages: number
   size: number
+}
+
+// Settings Types
+export interface UdsSettings {
+  general: GeneralSettings
+  sync: SyncSettings
+  tracking: TrackingSettings
+  vault: VaultSettings
+  advanced: AdvancedSettings
+}
+
+export interface GeneralSettings {
+  machine_name: string
+  default_snapshot_message: string
+  auto_snapshot_frequency: 'off' | '30min' | '1hr' | '6hr' | '12hr' | '24hr'
+  enable_notifications: boolean
+  theme: 'light' | 'dark' | 'auto'
+}
+
+export interface SyncSettings {
+  git_remote_url: string
+  auto_sync_enabled: boolean
+  sync_on_package_install: boolean
+  sync_on_config_change: boolean
+  conflict_resolution: 'remote_wins' | 'local_wins' | 'manual'
+  git_credentials: {
+    type: 'ssh' | 'https'
+    ssh_key_path?: string
+    https_token?: string
+  }
+}
+
+export interface TrackingSettings {
+  tracked_directories: string[]
+  udsignore_patterns: string
+  max_file_size_mb: number
+  binary_file_handling: 'include' | 'exclude' | 'ask'
+}
+
+export interface VaultSettings {
+  status: 'locked' | 'unlocked'
+  encryption_method: string
+  tracked_secret_locations: string[]
+  auto_lock_after_minutes: number
+}
+
+export interface AdvancedSettings {
+  database_path: string
+  log_level: 'error' | 'warn' | 'info' | 'debug'
+}
+
+// Vault Types
+export interface VaultStatus {
+  is_locked: boolean
+  last_backup: string | null
+  auto_lock_after_minutes: number
+  encryption_method: string
+}
+
+export interface VaultSecret {
+  id: string
+  name: string
+  category: 'ssh_key' | 'gpg_key' | 'cloud_credential' | 'custom'
+  created_at: string
+  updated_at: string
+  metadata: {
+    fingerprint?: string
+    key_type?: string
+    email?: string
+    account_id?: string
+    provider?: string
+    status?: 'active' | 'needs_refresh' | 'expired'
+    file_path?: string
+  }
+}
+
+export interface VaultAuditLog {
+  id: string
+  action: 'unlock' | 'lock' | 'view' | 'add' | 'remove' | 'export' | 'backup'
+  secret_id?: string
+  secret_name?: string
+  timestamp: string
+  user: string
+  ip_address?: string
 }

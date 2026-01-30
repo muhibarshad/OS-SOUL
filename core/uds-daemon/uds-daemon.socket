@@ -1,0 +1,12 @@
+[Unit]
+Description=UDS Daemon Socket
+Documentation=https://github.com/uds/uds-daemon
+
+[Socket]
+ListenStream=%t/uds-daemon.sock
+SocketMode=0660
+SocketUser=%u
+SocketGroup=%u
+
+[Install]
+WantedBy=default.target

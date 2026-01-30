@@ -1,0 +1,403 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # Rust unit tests
+  rust-tests:
+    name: Rust Tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        rust:
+          - stable
+          - beta
+          - 1.70.0  # Minimum supported version
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt, clippy
+
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ matrix.rust }}-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --all-features -- -D warnings
+
+      - name: Run unit tests
+        run: cargo test --lib --bins --all-features
+
+      - name: Run integration tests
+        run: cargo test --test '*' --all-features
+
+      - name: Generate coverage report
+        if: matrix.rust == 'stable'
+        run: |
+          cargo install cargo-tarpaulin
+          cargo tarpaulin --out Xml --output-dir ./coverage
+
+      - name: Upload coverage to Codecov
+        if: matrix.rust == 'stable'
+        uses: codecov/codecov-action@v3
+        with:
+          file: ./coverage/cobertura.xml
+          flags: rust
+          name: rust-coverage
+
+  # Web tests
+  web-tests:
+    name: Web Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./web
+        run: npm ci
+
+      - name: Run type checking
+        working-directory: ./web
+        run: npm run type-check
+
+      - name: Run linting
+        working-directory: ./web
+        run: npm run lint
+
+      - name: Run unit tests
+        working-directory: ./web
+        run: npm run test:unit
+
+      - name: Build web interface
+        working-directory: ./web
+        run: npm run build
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v3
+        with:
+          file: ./web/coverage/lcov.info
+          flags: web
+          name: web-coverage
+
+  # E2E tests
+  e2e-tests:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    needs: [rust-tests, web-tests]
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            web/node_modules
+          key: ${{ runner.os }}-e2e-${{ hashFiles('**/Cargo.lock', 'web/package-lock.json') }}
+
+      - name: Build Rust binaries
+        run: cargo build --release --bins
+
+      - name: Build web interface
+        working-directory: ./web
+        run: npm ci && npm run build
+
+      - name: Install Playwright
+        working-directory: ./web
+        run: npx playwright install --with-deps
+
+      - name: Start UDS daemon
+        run: |
+          mkdir -p ~/.uds
+          ./target/release/uds-daemon &
+          sleep 5
+
+      - name: Run E2E tests
+        working-directory: ./web
+        run: npm run test:e2e
+        env:
+          CI: true
+
+      - name: Upload E2E test results
+        uses: actions/upload-artifact@v3
+        if: failure()
+        with:
+          name: e2e-test-results
+          path: web/test-results/
+          retention-days: 7
+
+  # Docker tests
+  docker-tests:
+    name: Docker Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build test image
+        run: |
+          docker build -t uds:test -f tests/Dockerfile .
+
+      - name: Run container tests
+        run: |
+          docker run --rm uds:test bash -c "
+            uds --version
+            uds init
+            uds snapshot create --message 'Docker test'
+            uds snapshot list
+          "
+
+      - name: Run E2E tests in Docker
+        run: |
+          chmod +x tests/e2e.sh
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v $(pwd):/uds \
+            -w /uds \
+            uds:test \
+            bash -c "./tests/e2e.sh"
+
+  # Performance tests
+  performance-tests:
+    name: Performance Tests
+    runs-on: ubuntu-latest
+    needs: [rust-tests, web-tests]
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-perf-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build release binaries
+        run: cargo build --release --bins
+
+      - name: Run performance benchmarks
+        run: |
+          cargo install cargo-criterion
+          cargo criterion --all-features
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v3
+        with:
+          name: benchmark-results
+          path: target/criterion/
+          retention-days: 7
+
+  # Security tests
+  security-tests:
+    name: Security Tests
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run security audit
+        run: |
+          cargo install cargo-audit
+          cargo audit
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: ./web
+        run: npm ci
+
+      - name: Run web security audit
+        working-directory: ./web
+        run: npm audit --audit-level high
+
+      - name: Run Snyk security scan
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high
+          command: monitor
+
+  # Integration tests
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    needs: [rust-tests, web-tests]
+    strategy:
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+          - windows-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            web/node_modules
+          key: ${{ runner.os }}-integration-${{ hashFiles('**/Cargo.lock', 'web/package-lock.json') }}
+
+      - name: Build binaries
+        run: cargo build --release --bins
+
+      - name: Build web interface
+        working-directory: ./web
+        run: npm ci && npm run build
+
+      - name: Run integration tests
+        run: cargo test --test '*' --all-features -- --ignored
+
+      - name: Test installation script
+        run: |
+          chmod +x install.sh
+          sudo ./install.sh
+          uds --version
+
+  # Test coverage summary
+  coverage-summary:
+    name: Coverage Summary
+    runs-on: ubuntu-latest
+    needs: [rust-tests, web-tests]
+    if: always()
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download coverage reports
+        uses: actions/download-artifact@v3
+        with:
+          path: coverage-reports/
+
+      - name: Generate coverage summary
+        run: |
+          echo "# Test Coverage Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Rust Coverage" >> $GITHUB_STEP_SUMMARY
+          if [ -f "coverage-reports/rust-coverage/cobertura.xml" ]; then
+            echo "✅ Rust coverage report generated" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Rust coverage report not found" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "## Web Coverage" >> $GITHUB_STEP_SUMMARY
+          if [ -f "coverage-reports/web-coverage/lcov.info" ]; then
+            echo "✅ Web coverage report generated" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Web coverage report not found" >> $GITHUB_STEP_SUMMARY
+          fi
+
+  # Test results notification
+  test-notification:
+    name: Test Results Notification
+    runs-on: ubuntu-latest
+    needs: [rust-tests, web-tests, e2e-tests, docker-tests, performance-tests, security-tests, integration-tests]
+    if: always()
+    
+    steps:
+      - name: Notify on success
+        if: ${{ needs.rust-tests.result == 'success' && needs.web-tests.result == 'success' && needs.e2e-tests.result == 'success' }}
+        run: |
+          echo "🎉 All tests passed successfully!"
+          echo "✅ Rust tests: ${{ needs.rust-tests.result }}"
+          echo "✅ Web tests: ${{ needs.web-tests.result }}"
+          echo "✅ E2E tests: ${{ needs.e2e-tests.result }}"
+          echo "✅ Docker tests: ${{ needs.docker-tests.result }}"
+          echo "✅ Performance tests: ${{ needs.performance-tests.result }}"
+          echo "✅ Security tests: ${{ needs.security-tests.result }}"
+          echo "✅ Integration tests: ${{ needs.integration-tests.result }}"
+
+      - name: Notify on failure
+        if: ${{ needs.rust-tests.result == 'failure' || needs.web-tests.result == 'failure' || needs.e2e-tests.result == 'failure' }}
+        run: |
+          echo "❌ Some tests failed!"
+          echo "❌ Rust tests: ${{ needs.rust-tests.result }}"
+          echo "❌ Web tests: ${{ needs.web-tests.result }}"
+          echo "❌ E2E tests: ${{ needs.e2e-tests.result }}"
+          echo "❌ Docker tests: ${{ needs.docker-tests.result }}"
+          echo "❌ Performance tests: ${{ needs.performance-tests.result }}"
+          echo "❌ Security tests: ${{ needs.security-tests.result }}"
+          echo "❌ Integration tests: ${{ needs.integration-tests.result }}"
+          exit 1

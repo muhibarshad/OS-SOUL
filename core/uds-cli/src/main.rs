@@ -3,6 +3,8 @@
 //! This is the main CLI application for UDS, providing a beautiful and intuitive
 //! interface for managing Ubuntu system synchronization and restoration.
 
+mod handlers;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use anyhow::{Result, Context};
 use std::path::PathBuf;
@@ -21,6 +23,9 @@ use uds_core::{
     restore::{RestoreManager, RestoreOptions},
     sync::{SyncManager, SyncOptions},
 };
+
+// Import handlers
+use handlers::*;
 
 /// ASCII Art Header
 const UDS_HEADER: &str = r#"
@@ -277,7 +282,7 @@ enum Commands {
 }
 
 #[derive(Subcommand)]
-enum DaemonAction {
+pub enum DaemonAction {
     /// Start the daemon
     Start {
         /// Run in background
@@ -307,7 +312,7 @@ enum DaemonAction {
 }
 
 #[derive(Subcommand)]
-enum VaultAction {
+pub enum VaultAction {
     /// Initialize vault
     Init {
         /// Vault password (will prompt if not provided)
@@ -349,7 +354,7 @@ enum VaultAction {
 }
 
 #[derive(ValueEnum, Clone)]
-enum Shell {
+pub enum Shell {
     Bash,
     Zsh,
     Fish,
@@ -464,33 +469,4 @@ async fn load_config(cli: &Cli) -> Result<UdsConfig> {
     }
     
     Ok(config)
-}
-
-/// Get Ubuntu version
-async fn get_ubuntu_version() -> Result<String> {
-    let output = tokio::process::Command::new("lsb_release")
-        .args(["-rs"])
-        .output()
-        .await?;
-    
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
-/// Calculate snapshot size
-async fn calculate_snapshot_size(config: &UdsConfig) -> Result<u64> {
-    let soul_dir = &config.data_directory.join("soul");
-    
-    let output = tokio::process::Command::new("du")
-        .args(["-sb", soul_dir])
-        .output()
-        .await?;
-    
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if let Some(first_line) = stdout.lines().next() {
-        if let Some(size) = first_line.split_whitespace().next() {
-            return Ok(size.parse::<u64>().unwrap_or(0));
-        }
-    }
-    
-    Ok(0)
 }

@@ -1,0 +1,80 @@
+uds (2.0.0-1) focal; urgency=medium
+
+  * Complete rewrite with Rust backend and Next.js frontend
+  * Added real-time WebSocket monitoring
+  * Implemented Debian packaging system
+  * Added systemd service integration
+  * Enhanced snapshot and restore functionality
+  * Added web-based management interface
+  * Improved error handling and logging
+  * Added comprehensive documentation
+
+ -- UDS Team <team@uds.dev>  Thu, 30 Jan 2026 17:47:00 +0000
+
+uds (1.5.0-1) focal; urgency=medium
+
+  * Added support for Ubuntu 22.04
+  * Improved package detection and installation
+  * Added desktop settings synchronization
+  * Enhanced backup and restore speed
+
+ -- UDS Team <team@uds.dev>  Mon, 15 Jan 2024 10:30:00 +0000
+
+uds (1.4.2-1) focal; urgency=medium
+
+  * Fixed dependency resolution issues
+  * Added support for custom package repositories
+  * Improved error messages and logging
+
+ -- UDS Team <team@uds.dev>  Wed, 20 Dec 2023 14:15:00 +0000
+
+uds (1.4.1-1) focal; urgency=medium
+
+  * Bug fixes for package installation
+  * Added support for flatpak applications
+  * Improved configuration file handling
+
+ -- UDS Team <team@uds.dev>  Tue, 05 Dec 2023 09:20:00 +0000
+
+uds (1.4.0-1) focal; urgency=medium
+
+  * Major feature release with web interface
+  * Added real-time monitoring
+  * Enhanced snapshot management
+  * Support for multiple machine profiles
+
+ -- UDS Team <team@uds.dev>  Mon, 20 Nov 2023 16:45:00 +0000
+
+uds (1.3.0-1) focal; urgency=medium
+
+  * Added support for Ubuntu 20.04 LTS
+  * Implemented incremental backups
+  * Added compression for snapshots
+  * Improved performance for large systems
+
+ -- UDS Team <team@uds.dev>  Fri, 15 Sep 2023 11:30:00 +0000
+
+uds (1.2.1-1) focal; urgency=medium
+
+  * Fixed critical bug in restore functionality
+  * Added validation for configuration files
+  * Improved error handling
+
+ -- UDS Team <team@uds.dev>  Wed, 30 Aug 2023 13:20:00 +0000
+
+uds (1.2.0-1) focal; urgency=medium
+
+  * Added support for custom backup locations
+  * Implemented encryption for sensitive data
+  * Added progress indicators for long operations
+
+ -- UDS Team <team@uds.dev>  Mon, 10 Jul 2023 15:10:00 +0000
+
+uds (1.1.0-1) focal; urgency=medium
+
+  * Initial stable release
+  * Basic snapshot and restore functionality
+  * CLI interface
+  * Package synchronization
+
+ -- UDS Team <team@uds.dev>  Tue, 01 Jun 2023 12:00:00 +0000

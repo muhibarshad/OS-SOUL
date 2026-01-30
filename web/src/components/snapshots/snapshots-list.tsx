@@ -1,7 +1,6 @@
 'use client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StatusBadge } from '@/components/shared/status-badge'
@@ -80,16 +79,16 @@ export function SnapshotsList() {
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <p className="text-muted-foreground">Files</p>
-                <p className="font-medium">{snapshot.file_count.toLocaleString()}</p>
+                <p className="font-medium">{(snapshot.file_count || 0).toLocaleString()}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Packages</p>
-                <p className="font-medium">{snapshot.package_count.toLocaleString()}</p>
+                <p className="font-medium">{(snapshot.package_count || 0).toLocaleString()}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Size</p>
                 <p className="font-medium">
-                  {(snapshot.size / 1024 / 1024).toFixed(1)} MB
+                  {((snapshot.size || 0) / 1024 / 1024).toFixed(1)} MB
                 </p>
               </div>
               <div>

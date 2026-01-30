@@ -1,4 +1,3 @@
-"use client"
 'use client'
 
 import { Card, CardContent } from '@/components/ui/card'
@@ -220,10 +219,10 @@ export function SnapshotsTimeline({
                         </div>
                         <div className="flex items-center gap-2 text-sm">
                           <FileText className="h-4 w-4 text-muted-foreground" />
-                          <span>{snapshot.file_count.toLocaleString()} files</span>
+                          <span>{(snapshot.file_count || 0).toLocaleString()} files</span>
                         </div>
                         <div className="text-sm text-muted-foreground">
-                          {(snapshot.size / 1024 / 1024).toFixed(1)} MB
+                          {((snapshot.size || 0) / 1024 / 1024).toFixed(1)} MB
                         </div>
                       </div>
 

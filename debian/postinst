@@ -1,0 +1,77 @@
+#!/bin/bash
+set -e
+
+# Get the user who will own the service
+if [ "$1" = "configure" ]; then
+    # Create uds group if it doesn't exist
+    if ! getent group uds >/dev/null 2>&1; then
+        addgroup --system uds >/dev/null
+    fi
+    
+    # Create uds user if it doesn't exist
+    if ! getent passwd uds >/dev/null 2>&1; then
+        adduser --system --ingroup uds --home /var/lib/uds --shell /bin/false uds >/dev/null
+    fi
+    
+    # Create directories
+    mkdir -p /var/lib/uds
+    mkdir -p /var/log/uds
+    mkdir -p /etc/uds
+    mkdir -p /usr/share/uds/backups
+    
+    # Set permissions
+    chown -R uds:uds /var/lib/uds
+    chown -R uds:uds /var/log/uds
+    chmod 755 /var/lib/uds
+    chmod 755 /var/log/uds
+    
+    # Initialize database for existing users
+    for user_home in /home/*/; do
+        if [ -d "$user_home" ] && [ "$(basename "$user_home")" != "lost+found" ]; then
+            username=$(basename "$user_home")
+            if id "$username" >/dev/null 2>&1; then
+                # Create user config directory
+                mkdir -p "$user_home/.uds"
+                chown "$username:$username" "$user_home/.uds"
+                
+                # Initialize UDS for the user (non-interactive)
+                if [ ! -f "$user_home/.uds/config.yaml" ]; then
+                    su - "$username" -c "uds init --skip-git --no-prompt" 2>/dev/null || true
+                fi
+            fi
+        fi
+    done
+    
+    # Reload systemd to recognize new services
+    systemctl daemon-reload
+    
+    # Enable services for all existing users
+    for user_home in /home/*/; do
+        if [ -d "$user_home" ] && [ "$(basename "$user_home")" != "lost+found" ]; then
+            username=$(basename "$user_home")
+            if id "$username" >/dev/null 2>&1; then
+                # Enable user services
+                loginctl enable-linger "$username" 2>/dev/null || true
+            fi
+        fi
+    done
+    
+    echo "UDS installed successfully!"
+    echo ""
+    echo "Quick start:"
+    echo "  uds init                    # Initialize UDS for your user"
+    echo "  uds snapshot create         # Create your first snapshot"
+    echo "  uds --help                  # Show all commands"
+    echo ""
+    echo "Web interface:"
+    echo "  uds daemon start            # Start the daemon"
+    echo "  Open http://localhost:3001  # Access web interface"
+    echo ""
+    echo "For system-wide services, run as root:"
+    echo "  systemctl enable uds-daemon.service"
+    echo "  systemctl start uds-daemon.service"
+fi
+
+#DEBHELPER#
+
+exit 0

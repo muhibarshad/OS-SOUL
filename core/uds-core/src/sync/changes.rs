@@ -366,7 +366,7 @@ impl ChangeDetector {
         // Calculate line changes (simplified)
         for change in &diff.modified {
             if let Some(previous_hash) = &change.previous_hash {
-                if let (Some(content) = self.get_file_content(&change.absolute_path).await.ok() {
+                if let (Some(content)) = self.get_file_content(&change.absolute_path).await.ok() {
                     let lines_added = content.lines().count();
                     let old_content = self.get_file_content_from_hash(previous_hash).await.ok();
                     let old_lines = old_content.lines().count();
@@ -550,7 +550,7 @@ mod tests {
             relative_path: "test.txt".to_string(),
             absolute_path: PathBuf::from("/test/test.txt"),
             previous_hash: Some("old_hash".to_string()),
-            current_hash: "new_hash".to_string()),
+            current_hash: "new_hash".to_string(),
             size_bytes: 1024,
             modified_time: chrono::Utc::now(),
             permissions: "644".to_string(),

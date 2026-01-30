@@ -119,7 +119,7 @@ export function SnapshotDetail({ snapshotId }: SnapshotDetailProps) {
             <CardTitle className="text-sm font-medium">Files</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{snapshot.file_count.toLocaleString()}</div>
+            <div className="text-2xl font-bold">{(snapshot.file_count || 0).toLocaleString()}</div>
           </CardContent>
         </Card>
 
@@ -128,7 +128,7 @@ export function SnapshotDetail({ snapshotId }: SnapshotDetailProps) {
             <CardTitle className="text-sm font-medium">Packages</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{snapshot.package_count.toLocaleString()}</div>
+            <div className="text-2xl font-bold">{(snapshot.package_count || 0).toLocaleString()}</div>
           </CardContent>
         </Card>
 
@@ -138,7 +138,7 @@ export function SnapshotDetail({ snapshotId }: SnapshotDetailProps) {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {(snapshot.size / 1024 / 1024).toFixed(1)} MB
+              {((snapshot.size || 0) / 1024 / 1024).toFixed(1)} MB
             </div>
           </CardContent>
         </Card>

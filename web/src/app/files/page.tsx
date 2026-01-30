@@ -4,84 +4,156 @@ import { DashboardLayout } from '@/components/layout/dashboard-layout'
 import { FileTree } from '@/components/files/file-tree'
 import { FileViewer } from '@/components/files/file-viewer'
 import { BulkOperations } from '@/components/files/bulk-operations'
+import { ConnectionStatus } from '@/components/shared/connection-status'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Badge } from '@/components/ui/badge'
 import { useSnapshots } from '@/hooks/use-api'
+import { useWebSocketContext } from '@/components/providers/websocket-provider'
+import { useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { FileTreeNode } from '@/types'
 import { 
   FolderOpen, 
   FileText, 
   CheckSquare, 
   Square,
-  X
+  X,
+  File,
+  AlertTriangle,
+  RefreshCw
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 export default function FilesPage() {
-  const { data: snapshots } = useSnapshots()
-  const [selectedSnapshot, setSelectedSnapshot] = useState<string>('')
-  const [selectedFile, setSelectedFile] = useState<{ path: string; node: FileTreeNode } | null>(null)
-  const [multiSelect, setMultiSelect] = useState(false)
-  const [selectedFiles, setSelectedFiles] = useState<string[]>([])
+  const [selectedFile, setSelectedFile] = useState<FileTreeNode | null>(null)
+  const [selectedSnapshot, setSelectedSnapshot] = useState<string>('latest')
+  const [selectedFiles, setSelectedFiles] = useState<Set<string>>(new Set())
   const [showBulkOps, setShowBulkOps] = useState(false)
+  const [unsavedChanges, setUnsavedChanges] = useState(false)
+  const [changedFiles, setChangedFiles] = useState<Set<string>>(new Set())
 
-  const handleSnapshotChange = (snapshotId: string) => {
-    setSelectedSnapshot(snapshotId)
-    setSelectedFile(null)
-    setSelectedFiles([])
-    setMultiSelect(false)
-    setShowBulkOps(false)
-  }
+  const { data: snapshots } = useSnapshots()
+  const { lastMessage } = useWebSocketContext()
+  const queryClient = useQueryClient()
 
-  const handleFileSelect = (filePath: string, node: FileTreeNode) => {
-    setSelectedFile({ path: filePath, node })
-  }
+  // Handle real-time WebSocket events
+  useEffect(() => {
+    if (!lastMessage) return
 
-  const handleFileToggle = (filePath: string) => {
-    setSelectedFiles(prev => {
-      if (prev.includes(filePath)) {
-        return prev.filter(f => f !== filePath)
-      } else {
-        return [...prev, filePath]
-      }
+    switch (lastMessage.type) {
+      case 'file_changed':
+        const filePath = lastMessage.data.path
+        const changeType = lastMessage.data.change_type || 'modified'
+        
+        // Add to changed files set
+        setChangedFiles(prev => new Set(prev).add(filePath))
+        
+        // Show toast notification
+        toast.info('File changed', {
+          description: `${filePath} was ${changeType}`,
+          duration: 3000,
+          action: {
+            label: 'View',
+            onClick: () => {
+              // Navigate to the file if not already viewing it
+              if (selectedFile?.path !== filePath) {
+                // This would ideally select the file in the tree
+                queryClient.invalidateQueries({ queryKey: ['files'] })
+              }
+            }
+          }
+        })
+        
+        // If we're currently viewing this file, refresh content
+        if (selectedFile?.path === filePath) {
+          toast.loading('Refreshing file content...', {
+            id: 'file-refresh',
+            duration: 2000
+          })
+          
+          setTimeout(() => {
+            queryClient.invalidateQueries({ queryKey: ['files', 'content', filePath] })
+            toast.dismiss('file-refresh')
+            toast.success('File content updated')
+          }, 1000)
+        }
+        
+        // Refresh file tree
+        queryClient.invalidateQueries({ queryKey: ['files'] })
+        break
+        
+      case 'sync_completed':
+        toast.success('File sync completed', {
+          description: 'File tree has been updated'
+        })
+        queryClient.invalidateQueries({ queryKey: ['files'] })
+        break
+        
+      case 'restore_completed':
+        toast.info('Files restored', {
+          description: 'File tree has been updated from snapshot'
+        })
+        queryClient.invalidateQueries({ queryKey: ['files'] })
+        break
+        
+      case 'error':
+        if (lastMessage.data.context === 'file_operation') {
+          toast.error('File operation failed', {
+            description: lastMessage.data.message
+          })
+        }
+        break
+    }
+  }, [lastMessage, selectedFile, queryClient])
+
+  const handleFileSelect = (file: FileTreeNode) => {
+    if (unsavedChanges) {
+      const confirm = window.confirm('You have unsaved changes. Are you sure you want to switch files?')
+      if (!confirm) return
+    }
+    
+    setSelectedFile(file)
+    setUnsavedChanges(false)
+    
+    // Remove from changed files when viewing
+    setChangedFiles(prev => {
+      const newSet = new Set(prev)
+      newSet.delete(file.path)
+      return newSet
     })
   }
 
-  const handleToggleMultiSelect = () => {
-    setMultiSelect(!multiSelect)
-    if (multiSelect) {
-      setSelectedFiles([])
-      setShowBulkOps(false)
-    }
-    setSelectedFile(null)
+  const handleFileChange = () => {
+    setUnsavedChanges(true)
   }
 
-  const handleShowBulkOps = () => {
-    setShowBulkOps(true)
+  const handleFileSave = () => {
+    setUnsavedChanges(false)
+    toast.success('File saved successfully')
+  }
+
+  const handleBulkSelect = (fileId: string) => {
+    setSelectedFiles(prev => {
+      const newSet = new Set(prev)
+      if (newSet.has(fileId)) {
+        newSet.delete(fileId)
+      } else {
+        newSet.add(fileId)
+      }
+      return newSet
+    })
   }
 
   const handleClearSelection = () => {
-    setSelectedFiles([])
+    setSelectedFiles(new Set())
     setShowBulkOps(false)
-  }
-
-  const handleCloseBulkOps = () => {
-    setShowBulkOps(false)
-  }
-
-  const handleCloseFileViewer = () => {
-    setSelectedFile(null)
   }
 
   return (
     <DashboardLayout>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.5 }}
-        className="space-y-6"
-      >
+      <div className="space-y-6">
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -20 }}
@@ -90,138 +162,201 @@ export default function FilesPage() {
           className="flex items-center justify-between"
         >
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">File Browser</h1>
+            <h1 className="text-3xl font-bold tracking-tight">Files</h1>
             <p className="text-muted-foreground">
-              Browse and edit files from your snapshots
+              Browse and edit tracked files with real-time updates
             </p>
           </div>
-          <div className="flex items-center gap-4">
-            {/* Multi-select Toggle */}
-            <Button
-              variant={multiSelect ? "default" : "outline"}
-              onClick={handleToggleMultiSelect}
-              className="gap-2"
-            >
-              {multiSelect ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
-              Multi-select
-            </Button>
-
-            {/* Bulk Operations Button */}
-            {multiSelect && selectedFiles.length > 0 && (
-              <Button onClick={handleShowBulkOps} className="gap-2">
-                <FileText className="h-4 w-4" />
-                Bulk Actions ({selectedFiles.length})
-              </Button>
+          <div className="flex items-center gap-3">
+            {/* Changed files indicator */}
+            {changedFiles.size > 0 && (
+              <Badge variant="secondary" className="gap-2">
+                <AlertTriangle className="h-3 w-3" />
+                {changedFiles.size} changed
+              </Badge>
             )}
+            
+            {/* Unsaved changes indicator */}
+            {unsavedChanges && (
+              <Badge variant="outline" className="gap-2 text-orange-600 border-orange-200">
+                <FileText className="h-3 w-3" />
+                Unsaved changes
+              </Badge>
+            )}
+            
+            <ConnectionStatus />
+          </div>
+        </motion.div>
 
-            {/* Snapshot Selector */}
-            <Select value={selectedSnapshot} onValueChange={handleSnapshotChange}>
-              <SelectTrigger className="w-64">
-                <SelectValue placeholder="Select a snapshot" />
+        {/* Changed files banner */}
+        <AnimatePresence>
+          {changedFiles.size > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded-lg p-4"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center justify-center w-8 h-8 bg-orange-100 dark:bg-orange-800 rounded-full">
+                    <RefreshCw className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                  </div>
+                  <div>
+                    <p className="font-medium text-orange-800 dark:text-orange-200">
+                      Files Changed
+                    </p>
+                    <p className="text-sm text-orange-600 dark:text-orange-400">
+                      {changedFiles.size} file(s) have been modified
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    queryClient.invalidateQueries({ queryKey: ['files'] })
+                    setChangedFiles(new Set())
+                  }}
+                >
+                  Refresh All
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Controls */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.1 }}
+          className="flex items-center justify-between"
+        >
+          <div className="flex items-center gap-4">
+            <Select value={selectedSnapshot} onValueChange={setSelectedSnapshot}>
+              <SelectTrigger className="w-48">
+                <SelectValue placeholder="Select snapshot" />
               </SelectTrigger>
               <SelectContent>
-                {snapshots?.map((snapshot) => (
+                <SelectItem value="latest">Latest</SelectItem>
+                {snapshots?.map(snapshot => (
                   <SelectItem key={snapshot.id} value={snapshot.id}>
-                    {snapshot.message || `Snapshot ${snapshot.id.slice(0, 8)}`}
+                    {snapshot.description || snapshot.id}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowBulkOps(!showBulkOps)}
+              className="gap-2"
+            >
+              {showBulkOps ? <X className="h-4 w-4" /> : <CheckSquare className="h-4 w-4" />}
+              {showBulkOps ? 'Cancel Selection' : 'Bulk Select'}
+            </Button>
+
+            {selectedFiles.size > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleClearSelection}
+                className="gap-2"
+              >
+                Clear Selection ({selectedFiles.size})
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <File className="h-4 w-4" />
+            Real-time file monitoring active
           </div>
         </motion.div>
 
-        {/* Main Content */}
-        {selectedSnapshot ? (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-            className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-12rem)]"
-          >
-            {/* File Tree - Left Pane */}
-            <div className={`${selectedFile ? 'lg:col-span-4' : 'lg:col-span-12'} transition-all duration-300`}>
-              <motion.div
-                layout
-                className="h-full border rounded-lg bg-card"
-              >
-                <div className="flex items-center gap-2 p-3 border-b">
-                  <FolderOpen className="h-5 w-5" />
-                  <h2 className="font-semibold">File Explorer</h2>
-                  {multiSelect && selectedFiles.length > 0 && (
-                    <div className="flex items-center gap-2 ml-auto">
-                      <span className="text-sm text-muted-foreground">
-                        {selectedFiles.length} selected
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={handleClearSelection}
-                      >
-                        <X className="h-3 w-3" />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-                <FileTree
-                  snapshotId={selectedSnapshot}
-                  selectedFile={selectedFile?.path}
-                  onFileSelect={handleFileSelect}
-                  selectedFiles={selectedFiles}
-                  onFileToggle={handleFileToggle}
-                  multiSelect={multiSelect}
-                />
-              </motion.div>
-            </div>
-
-            {/* File Viewer - Right Pane */}
-            <AnimatePresence mode="wait">
-              {selectedFile && (
-                <motion.div
-                  key={selectedFile.path}
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  transition={{ duration: 0.3 }}
-                  className="lg:col-span-8"
-                >
-                  <div className="h-full border rounded-lg bg-card overflow-hidden">
-                    <FileViewer
-                      snapshotId={selectedSnapshot}
-                      filePath={selectedFile.path}
-                      fileNode={selectedFile.node}
-                      onClose={handleCloseFileViewer}
-                    />
-                  </div>
-                </motion.div>
+        {/* Main content */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.2 }}
+          className="grid grid-cols-1 lg:grid-cols-2 gap-6"
+        >
+          {/* File Tree */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <FolderOpen className="h-5 w-5" />
+              <h2 className="text-lg font-semibold">File Tree</h2>
+              {showBulkOps && (
+                <Badge variant="secondary">
+                  Selection mode enabled
+                </Badge>
               )}
-            </AnimatePresence>
-          </motion.div>
-        ) : (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="flex items-center justify-center h-64 border-2 border-dashed border-muted-foreground/25 rounded-lg"
-          >
-            <div className="text-center text-muted-foreground">
-              <FolderOpen className="h-12 w-12 mx-auto mb-4 opacity-50" />
-              <p className="text-lg font-medium">Select a snapshot to browse files</p>
-              <p className="text-sm">Choose a snapshot from the dropdown above to start exploring files</p>
             </div>
-          </motion.div>
-        )}
-
-        {/* Bulk Operations Panel */}
-        <AnimatePresence>
-          {showBulkOps && selectedFiles.length > 0 && (
-            <BulkOperations
+            
+            <FileTree
               snapshotId={selectedSnapshot}
+              selectedFile={selectedFile}
+              onFileSelect={handleFileSelect}
+              bulkSelectMode={showBulkOps}
               selectedFiles={selectedFiles}
-              onClearSelection={handleClearSelection}
-              onClose={handleCloseBulkOps}
+              onBulkSelect={handleBulkSelect}
+              changedFiles={changedFiles}
             />
+          </div>
+
+          {/* File Viewer */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5" />
+                <h2 className="text-lg font-semibold">File Viewer</h2>
+                {unsavedChanges && (
+                  <Badge variant="outline" className="text-orange-600">
+                    Modified
+                  </Badge>
+                )}
+              </div>
+              
+              {selectedFile && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleFileSave}
+                  disabled={!unsavedChanges}
+                >
+                  Save Changes
+                </Button>
+              )}
+            </div>
+            
+            <FileViewer
+              file={selectedFile}
+              snapshotId={selectedSnapshot}
+              onChange={handleFileChange}
+              onSave={handleFileSave}
+            />
+          </div>
+        </motion.div>
+
+        {/* Bulk Operations */}
+        <AnimatePresence>
+          {showBulkOps && selectedFiles.size > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+            >
+              <BulkOperations
+                selectedFiles={selectedFiles}
+                onClearSelection={handleClearSelection}
+                snapshotId={selectedSnapshot}
+              />
+            </motion.div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </div>
     </DashboardLayout>
   )
 }

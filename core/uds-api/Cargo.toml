@@ -13,3 +13,21 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+tower = { version = "0.4", features = ["full"] }
+tower-http = { version = "0.5", features = ["cors", "trace", "fs"] }
+tower_governor = "0.4"
+utoipa = { version = "4.2", features = ["axum_extras"] }
+utoipa-swagger-ui = { version = "6.0", features = ["axum"] }
+futures = "0.3"
+mime = "0.3"
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+async-trait = "0.1"
+thiserror = "1.0"
+validator = { version = "0.18", features = ["derive"] }
+regex = "1.10"
+tokio-stream = "0.1"
+bytes = "1.5"

@@ -646,7 +646,7 @@ impl VaultManager {
     }
 
     /// Capture environment variables
-    async fn capture_environment_secrets(&self) -> UdsVec<Secret>> {
+    async fn capture_environment_secrets(&self) -> Vec<Secret> {
         let mut secrets = Vec::new();
         
         // Environment variables to capture

@@ -24,6 +24,7 @@ const activityIcons = {
   push: Upload,
   pull: Download,
   sync: RefreshCw,
+  snapshot: Camera, // Added snapshot type
 }
 
 const activityColors = {
@@ -32,6 +33,7 @@ const activityColors = {
   push: 'text-purple-500',
   pull: 'text-orange-500',
   sync: 'text-cyan-500',
+  snapshot: 'text-blue-500', // Added snapshot type
 }
 
 export function ActivityTimeline() {
@@ -82,8 +84,8 @@ export function ActivityTimeline() {
             <div className="space-y-4">
               <AnimatePresence>
                 {activities.map((activity, index) => {
-                  const Icon = activityIcons[activity.type]
-                  const colorClass = activityColors[activity.type]
+                  const Icon = activityIcons[activity.type] || Activity
+                  const colorClass = activityColors[activity.type] || 'text-gray-500'
                   
                   return (
                     <motion.div

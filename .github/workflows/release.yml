@@ -1,0 +1,356 @@
+name: Release and Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g., 2.0.0)'
+        required: true
+        type: string
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Run tests
+        run: cargo test --all-features
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --all-features -- -D warnings
+
+  build-web:
+    name: Build Web Interface
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./web
+        run: npm ci
+
+      - name: Build web interface
+        working-directory: ./web
+        run: npm run build
+
+      - name: Upload web build
+        uses: actions/upload-artifact@v3
+        with:
+          name: web-dist
+          path: web/dist/
+          retention-days: 7
+
+  build-binaries:
+    name: Build Binaries
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            name: linux-amd64
+          - target: x86_64-pc-windows-gnu
+            os: ubuntu-latest
+            name: windows-amd64
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            name: macos-amd64
+    runs-on: ${{ matrix.os }}
+    needs: test
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Download web build
+        uses: actions/download-artifact@v3
+        with:
+          name: web-dist
+          path: web/dist/
+
+      - name: Build binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Prepare binary
+        run: |
+          mkdir -p release
+          
+          if [ "${{ matrix.target }}" = "x86_64-pc-windows-gnu" ]; then
+            cp target/${{ matrix.target }}/release/uds-cli.exe release/uds-cli.exe
+            cp target/${{ matrix.target }}/release/uds-daemon.exe release/uds-daemon.exe
+            tar -czf uds-${{ matrix.name }}.tar.gz -C release uds-cli.exe uds-daemon.exe
+          else
+            cp target/${{ matrix.target }}/release/uds-cli release/uds-cli
+            cp target/${{ matrix.target }}/release/uds-daemon release/uds-daemon
+            tar -czf uds-${{ matrix.name }}.tar.gz -C release uds-cli uds-daemon
+          fi
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v3
+        with:
+          name: uds-${{ matrix.name }}
+          path: uds-${{ matrix.name }}.tar.gz
+          retention-days: 7
+
+  build-deb:
+    name: Build Debian Package
+    runs-on: ubuntu-latest
+    needs: [test, build-web]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debhelper dh-systemd dpkg-dev
+
+      - name: Cache dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Download web build
+        uses: actions/download-artifact@v3
+        with:
+          name: web-dist
+          path: web/dist/
+
+      - name: Build Debian package
+        run: |
+          chmod +x build-deb.sh
+          ./build-deb.sh
+
+      - name: Upload .deb package
+        uses: actions/upload-artifact@v3
+        with:
+          name: uds-deb
+          path: uds_*.deb
+          retention-days: 7
+
+  create-release:
+    name: Create Release
+    runs-on: ubuntu-latest
+    needs: [build-binaries, build-deb]
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Get version
+        id: version
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            VERSION=${GITHUB_REF#refs/tags/v}
+          else
+            VERSION="${{ github.event.inputs.version }}"
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "release_name=UDS v$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v3
+        with:
+          path: artifacts/
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release-assets
+          
+          # Move binaries
+          find artifacts/uds-* -name "*.tar.gz" -exec cp {} release-assets/ \;
+          
+          # Move Debian package
+          find artifacts/uds-deb -name "*.deb" -exec cp {} release-assets/ \;
+          
+          # Create checksums
+          cd release-assets
+          sha256sum * > checksums.txt
+          cd ..
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          name: ${{ steps.version.outputs.release_name }}
+          body: |
+            ## UDS ${{ steps.version.outputs.version }}
+            
+            ### 🚀 Installation
+            
+            #### Quick Install (Linux)
+            ```bash
+            curl -sL https://github.com/uds/uds/releases/latest/download/install.sh | bash
+            ```
+            
+            #### Debian Package
+            ```bash
+            wget https://github.com/uds/uds/releases/download/v${{ steps.version.outputs.version }}/uds_${{ steps.version.outputs.version }}_amd64.deb
+            sudo dpkg -i uds_${{ steps.version.outputs.version }}_amd64.deb
+            sudo apt-get install -f
+            ```
+            
+            #### Binary Download
+            Download the appropriate binary for your platform:
+            - `uds-linux-amd64.tar.gz` - Linux x86_64
+            - `uds-macos-amd64.tar.gz` - macOS x86_64  
+            - `uds-windows-amd64.tar.gz` - Windows x86_64
+            
+            ### 📋 What's New
+            
+            See the [CHANGELOG](https://github.com/uds/uds/blob/main/CHANGELOG.md) for detailed release notes.
+            
+            ### 🔧 Verification
+            
+            Verify the integrity of downloaded files using the provided `checksums.txt`:
+            ```bash
+            sha256sum -c checksums.txt
+            ```
+            
+            ### 📚 Documentation
+            
+            - [Documentation](https://docs.uds.dev)
+            - [GitHub Repository](https://github.com/uds/uds)
+            - [Issues & Support](https://github.com/uds/uds/issues)
+            
+            ---
+            
+            **Thank you for using UDS!** 🎉
+          files: |
+            release-assets/*
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  update-apt-repo:
+    name: Update APT Repository
+    runs-on: ubuntu-latest
+    needs: [create-release]
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          repository: uds/apt-repo
+
+      - name: Download Debian package
+        uses: actions/download-artifact@v3
+        with:
+          name: uds-deb
+          path: ./
+
+      - name: Get version
+        id: version
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Update APT repository
+        run: |
+          # Create directory structure
+          mkdir -p dists/focal/main/binary-amd64
+          mkdir -p pool/main/u/uds
+          
+          # Move package to pool
+          mv uds_*.deb pool/main/u/uds/
+          
+          # Generate Packages file
+          dpkg-scanpackages pool/main /dev/null > dists/focal/main/binary-amd64/Packages
+          
+          # Compress Packages file
+          gzip -c dists/focal/main/binary-amd64/Packages > dists/focal/main/binary-amd64/Packages.gz
+          
+          # Commit and push changes
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add .
+          git commit -m "Add UDS v${{ steps.version.outputs.version }}"
+          git push
+
+  deploy-docs:
+    name: Deploy Documentation
+    runs-on: ubuntu-latest
+    needs: [create-release]
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Install and build docs
+        run: |
+          if [ -d "docs" ]; then
+            cd docs
+            npm ci
+            npm run build
+            cd ..
+          else
+            echo "No docs directory found, skipping documentation deployment"
+            exit 0
+          fi
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./docs/build
+          destination_dir: docs

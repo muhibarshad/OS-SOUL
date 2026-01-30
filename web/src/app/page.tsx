@@ -1,3 +1,4 @@
+"use client"
 'use client'
 
 import { DashboardLayout } from '@/components/layout/dashboard-layout'

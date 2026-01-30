@@ -55,9 +55,50 @@ export interface Machine {
 export interface Package {
   name: string
   version: string
-  manager: 'npm' | 'pip' | 'cargo' | 'brew' | 'apt' | 'yum' | 'pacman'
+  manager: 'npm' | 'pip' | 'cargo' | 'brew' | 'apt' | 'yum' | 'pacman' | 'snap' | 'flatpak' | 'gem' | 'go'
   installed_at: string
   snapshot_id: string
+  description?: string
+  size?: number
+  installation_type: 'manual' | 'auto' | 'dependency'
+  dependencies?: string[]
+  homepage?: string
+  license?: string
+  is_pinned?: boolean
+  channel?: string // for snap
+  remote?: string // for flatpak
+  ppa?: string // for apt
+  architecture?: string
+}
+
+export interface PackageStats {
+  total_packages: number
+  by_manager: Record<string, number>
+  most_common: Array<{
+    name: string
+    count: number
+    managers: string[]
+  }>
+  growth_over_time: Array<{
+    date: string
+    count: number
+    manager: string
+  }>
+}
+
+export interface PackageDetail extends Package {
+  version_history: Array<{
+    version: string
+    snapshot_id: string
+    timestamp: string
+  }>
+  reverse_dependencies?: string[]
+  external_links: {
+    homepage?: string
+    repository?: string
+    documentation?: string
+    package_site?: string
+  }
 }
 
 export interface FileEntry {
@@ -66,6 +107,56 @@ export interface FileEntry {
   modified: string
   type: 'file' | 'directory'
   snapshot_id: string
+  content?: string
+  hash?: string
+  mime_type?: string
+  is_binary?: boolean
+  git_history?: GitFileHistory[]
+}
+
+export interface FileTreeNode {
+  name: string
+  path: string
+  type: 'file' | 'directory'
+  size?: number
+  modified?: string
+  children?: FileTreeNode[]
+  file_count?: number
+  is_expanded?: boolean
+  snapshot_id: string
+}
+
+export interface GitFileHistory {
+  commit: string
+  author: string
+  date: string
+  message: string
+  changes: 'added' | 'modified' | 'deleted'
+}
+
+export interface FileContent {
+  path: string
+  content: string
+  size: number
+  hash: string
+  mime_type: string
+  is_binary: boolean
+  last_modified: string
+  encoding: string
+}
+
+export interface FileDiff {
+  path: string
+  old_content: string
+  new_content: string
+  diff_lines: DiffLine[]
+}
+
+export interface DiffLine {
+  line_number_old?: number
+  line_number_new?: number
+  content: string
+  type: 'added' | 'removed' | 'unchanged' | 'modified'
 }
 
 export interface VaultEntry {

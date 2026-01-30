@@ -18,10 +18,10 @@ export function useActivity() {
   })
 }
 
-export function useSnapshots() {
+export function useSnapshots(filters?: { machine?: string; tags?: string[]; dateFrom?: string; dateTo?: string }) {
   return useQuery({
-    queryKey: ['snapshots'],
-    queryFn: () => udsClient.getSnapshots(),
+    queryKey: ['snapshots', filters],
+    queryFn: () => udsClient.getSnapshots(filters),
     refetchInterval: 10000, // 10 seconds
   })
 }
@@ -34,6 +34,23 @@ export function useSnapshot(id: string) {
   })
 }
 
+export function useSnapshotComparison(snapshotA: string, snapshotB: string) {
+  return useQuery({
+    queryKey: ['snapshot-comparison', snapshotA, snapshotB],
+    queryFn: () => udsClient.compareSnapshots(snapshotA, snapshotB),
+    enabled: !!snapshotA && !!snapshotB,
+  })
+}
+
+export function useRestoreStatus(operationId: string) {
+  return useQuery({
+    queryKey: ['restore-status', operationId],
+    queryFn: () => udsClient.getRestoreStatus(operationId),
+    enabled: !!operationId,
+    refetchInterval: 2000, // Poll every 2 seconds during restore
+  })
+}
+
 export function useMachines() {
   return useQuery({
     queryKey: ['machines'],
@@ -42,11 +59,27 @@ export function useMachines() {
   })
 }
 
-export function usePackages(snapshotId?: string) {
+export function usePackages(snapshotId?: string, filters?: { manager?: string; search?: string }) {
   return useQuery({
-    queryKey: ['packages', snapshotId],
-    queryFn: () => udsClient.getPackages(snapshotId),
+    queryKey: ['packages', snapshotId, filters],
+    queryFn: () => udsClient.getPackages(snapshotId, filters),
     refetchInterval: 60000,
+  })
+}
+
+export function usePackageDetail(packageName: string, manager: string) {
+  return useQuery({
+    queryKey: ['package-detail', packageName, manager],
+    queryFn: () => udsClient.getPackageDetail(packageName, manager),
+    enabled: !!packageName && !!manager,
+  })
+}
+
+export function usePackageStats() {
+  return useQuery({
+    queryKey: ['package-stats'],
+    queryFn: () => udsClient.getPackageStats(),
+    refetchInterval: 300000, // 5 minutes
   })
 }
 
@@ -55,6 +88,30 @@ export function useFiles(snapshotId: string, path?: string) {
     queryKey: ['files', snapshotId, path],
     queryFn: () => udsClient.getFiles(snapshotId, path),
     enabled: !!snapshotId,
+  })
+}
+
+export function useFileTree(snapshotId: string) {
+  return useQuery({
+    queryKey: ['file-tree', snapshotId],
+    queryFn: () => udsClient.getFileTree(snapshotId),
+    enabled: !!snapshotId,
+  })
+}
+
+export function useFileContent(snapshotId: string, filePath: string) {
+  return useQuery({
+    queryKey: ['file-content', snapshotId, filePath],
+    queryFn: () => udsClient.getFileContent(snapshotId, filePath),
+    enabled: !!snapshotId && !!filePath,
+  })
+}
+
+export function useFileHistory(snapshotId: string, filePath: string) {
+  return useQuery({
+    queryKey: ['file-history', snapshotId, filePath],
+    queryFn: () => udsClient.getFileHistory(snapshotId, filePath),
+    enabled: !!snapshotId && !!filePath,
   })
 }
 

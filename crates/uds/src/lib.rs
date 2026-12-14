@@ -42,7 +42,7 @@ pub fn daemon_addr() -> String {
 }
 
 /// The hosted dashboard. Override with `UDS_DASHBOARD_URL` or `uds connect --dashboard`.
-pub const DEFAULT_DASHBOARD: &str = "http://localhost:3000";
+pub const DEFAULT_DASHBOARD: &str = "https://os-soul-muhibarshad009.vercel.app";
 
 pub fn connect_link(dashboard: &str, daemon_url: &str, token: &str) -> String {
     use base64::Engine as _;

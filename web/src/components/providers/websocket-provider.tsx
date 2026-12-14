@@ -1,31 +1,16 @@
-"use client"
+'use client'
 
-import { createContext, useContext, ReactNode } from 'react'
-import { useWebSocket, WebSocketState } from '@/lib/websocket'
+import { createContext, useContext, type ReactNode } from 'react'
+import { useWebSocket, type UseWebSocketResult } from '@/lib/websocket'
 
-interface WebSocketContextType extends WebSocketState {
-  sendMessage: (message: any) => void
-  connect: () => void
-  disconnect: () => void
+const WebSocketContext = createContext<UseWebSocketResult | null>(null)
+
+export function WebSocketProvider({ children }: { children: ReactNode }) {
+  const value = useWebSocket()
+  return <WebSocketContext.Provider value={value}>{children}</WebSocketContext.Provider>
 }
 
-const WebSocketContext = createContext<WebSocketContextType | null>(null)
-
-interface WebSocketProviderProps {
-  children: ReactNode
-}
-
-export function WebSocketProvider({ children }: WebSocketProviderProps) {
-  const websocketState = useWebSocket()
-
-  return (
-    <WebSocketContext.Provider value={websocketState}>
-      {children}
-    </WebSocketContext.Provider>
-  )
-}
-
-export function useWebSocketContext() {
+export function useWebSocketContext(): UseWebSocketResult {
   const context = useContext(WebSocketContext)
   if (!context) {
     throw new Error('useWebSocketContext must be used within a WebSocketProvider')
@@ -33,25 +18,16 @@ export function useWebSocketContext() {
   return context
 }
 
-// Hook for components that only need connection status
-export function useConnectionStatus() {
-  const { connected, connecting, reconnecting, connectionCount } = useWebSocketContext()
-  
-  return {
-    connected,
-    connecting,
-    reconnecting,
-    connectionCount,
-    status: connected ? 'connected' : connecting ? 'connecting' : reconnecting ? 'reconnecting' : 'disconnected'
-  }
-}
+export type LiveStatus = 'connected' | 'connecting' | 'reconnecting' | 'disconnected' | 'demo' | 'unauthorized' | 'checking'
 
-// Hook for components that need to send messages
-export function useWebSocketSender() {
-  const { sendMessage, connected } = useWebSocketContext()
-  
-  return {
-    sendMessage,
-    canSend: connected
-  }
+/** Connection status for badges: combines the daemon mode with the socket state. */
+export function useConnectionStatus() {
+  const { connected, connecting, reconnecting, connectionCount, mode, reconnect } = useWebSocketContext()
+  let status: LiveStatus
+  if (mode === 'demo' || mode === 'unauthorized' || mode === 'checking') status = mode
+  else if (connected) status = 'connected'
+  else if (reconnecting) status = 'reconnecting'
+  else if (connecting) status = 'connecting'
+  else status = 'disconnected'
+  return { connected, isConnected: connected, connecting, reconnecting, connectionCount, mode, status, reconnect }
 }

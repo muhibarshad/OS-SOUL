@@ -1,5 +1,5 @@
-"use client"
-"use client"
+'use client'
+
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { useAppStore } from '@/lib/store'
@@ -64,13 +64,14 @@ export function Sidebar() {
     )}>
       <div className="flex h-full flex-col">
         <div className="flex h-16 items-center border-b px-6">
-          <h1 className="text-xl font-bold">UDS Dashboard</h1>
+          <h1 className="text-xl font-bold">OS Soul</h1>
+          <span className="ml-2 text-xs text-muted-foreground">uds</span>
         </div>
         
         <nav className="flex-1 space-y-1 p-4">
           {navigation.map((item) => {
             const Icon = item.icon
-            const isActive = pathname === item.href
+            const isActive = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
             
             return (
               <Link key={item.name} href={item.href}>

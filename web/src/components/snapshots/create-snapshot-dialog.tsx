@@ -1,5 +1,3 @@
-"use client"
-"use client"
 'use client'
 
 import { useState } from 'react'
@@ -17,8 +15,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Progress } from '@/components/ui/progress'
-import { udsClient } from '@/lib/api'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCreateSnapshot } from '@/hooks/use-api'
+import { useWebSocketContext } from '@/components/providers/websocket-provider'
+import { RESULT_TOAST } from '@/lib/websocket'
 import { toast } from 'sonner'
 import { Plus, Camera } from 'lucide-react'
 
@@ -30,51 +29,29 @@ export function CreateSnapshotDialog({ trigger }: CreateSnapshotDialogProps) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [tags, setTags] = useState('')
-  const [progress, setProgress] = useState(0)
-  const queryClient = useQueryClient()
-
-  const createSnapshotMutation = useMutation({
-    mutationFn: async ({ message, tags }: { message?: string; tags?: string[] }) => {
-      // Simulate progress updates
-      setProgress(10)
-      await new Promise(resolve => setTimeout(resolve, 500))
-      setProgress(30)
-      await new Promise(resolve => setTimeout(resolve, 500))
-      setProgress(60)
-      await new Promise(resolve => setTimeout(resolve, 500))
-      setProgress(90)
-      
-      const result = await udsClient.createSnapshot(message, tags)
-      setProgress(100)
-      return result
-    },
-    onSuccess: (snapshot) => {
-      toast.success('Snapshot created successfully', {
-        description: `Snapshot ${snapshot.id.slice(0, 8)} is being processed`,
-      })
-      queryClient.invalidateQueries({ queryKey: ['snapshots'] })
-      queryClient.invalidateQueries({ queryKey: ['status'] })
-      queryClient.invalidateQueries({ queryKey: ['activity'] })
-      setOpen(false)
-      setMessage('')
-      setTags('')
-      setProgress(0)
-    },
-    onError: (error) => {
-      toast.error('Failed to create snapshot', {
-        description: error.message,
-      })
-      setProgress(0)
-    },
-  })
+  const createSnapshotMutation = useCreateSnapshot()
+  const { operation } = useWebSocketContext()
+  const live = operation?.kind === 'snapshot' ? operation : null
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const tagArray = tags.split(',').map(tag => tag.trim()).filter(Boolean)
-    createSnapshotMutation.mutate({ 
-      message: message || undefined, 
-      tags: tagArray.length > 0 ? tagArray : undefined 
-    })
+    createSnapshotMutation.mutate(
+      { message: message.trim() || undefined, tags: tagArray.length > 0 ? tagArray : undefined },
+      {
+        onSuccess: (snapshot) => {
+          // Same toast id as the websocket's snapshot_completed toast, so it shows once.
+          toast.success('Snapshot completed', {
+            id: RESULT_TOAST.snapshot,
+            description: `${snapshot.message || snapshot.id.slice(0, 8)}: ${snapshot.package_count} packages, ${snapshot.file_count} files`,
+          })
+          setOpen(false)
+          setMessage('')
+          setTags('')
+        },
+        onError: (error) => toast.error('Snapshot failed', { id: RESULT_TOAST.snapshot, description: error.message }),
+      },
+    )
   }
 
   const defaultTrigger = (
@@ -131,15 +108,12 @@ export function CreateSnapshotDialog({ trigger }: CreateSnapshotDialogProps) {
             {createSnapshotMutation.isPending && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-sm">
-                  <span>Creating snapshot...</span>
-                  <span>{progress}%</span>
+                  <span>{live?.stage || 'Capturing your environment...'}</span>
+                  {live && <span>{Math.round(live.progress)}%</span>}
                 </div>
-                <Progress value={progress} className="h-2" />
+                <Progress value={live ? live.progress : undefined} className={`h-2 ${live ? '' : 'animate-pulse'}`} />
                 <p className="text-xs text-muted-foreground">
-                  {progress < 30 && "Scanning files..."}
-                  {progress >= 30 && progress < 60 && "Capturing packages..."}
-                  {progress >= 60 && progress < 90 && "Processing data..."}
-                  {progress >= 90 && "Finalizing snapshot..."}
+                  The daemon scans packages, dotfiles and settings; this can take a minute.
                 </p>
               </div>
             )}

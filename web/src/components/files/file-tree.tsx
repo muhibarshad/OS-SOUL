@@ -19,17 +19,25 @@ import {
   FileArchive,
   File,
   Search,
-  X
+  X,
+  type LucideIcon,
 } from 'lucide-react'
 import { FileTreeNode } from '@/types'
 
 interface FileTreeProps {
-  snapshotId: string
+  snapshotId: string | undefined
   selectedFile?: string
   onFileSelect: (filePath: string, node: FileTreeNode) => void
   selectedFiles: string[]
   onFileToggle: (filePath: string) => void
   multiSelect: boolean
+  /** Paths reported changed on disk by the daemon (file_changed events). */
+  changedFiles?: Set<string>
+}
+
+function containsMatch(node: FileTreeNode, term: string): boolean {
+  if (node.name.toLowerCase().includes(term)) return true
+  return node.children?.some((c) => containsMatch(c, term)) ?? false
 }
 
 const getFileIcon = (fileName: string, isDirectory: boolean) => {
@@ -37,7 +45,7 @@ const getFileIcon = (fileName: string, isDirectory: boolean) => {
   
   const ext = fileName.split('.').pop()?.toLowerCase()
   
-  const iconMap: Record<string, { icon: React.ComponentType<any>, color: string }> = {
+  const iconMap: Record<string, { icon: LucideIcon, color: string }> = {
     // Code files
     'js': { icon: FileCode, color: 'text-yellow-500' },
     'ts': { icon: FileCode, color: 'text-blue-600' },
@@ -105,6 +113,7 @@ interface TreeNodeProps {
   onFileToggle: (filePath: string) => void
   multiSelect: boolean
   searchTerm: string
+  changedFiles?: Set<string>
 }
 
 function TreeNode({ 
@@ -117,19 +126,17 @@ function TreeNode({
   selectedFiles,
   onFileToggle,
   multiSelect,
-  searchTerm
+  searchTerm,
+  changedFiles,
 }: TreeNodeProps) {
-  const isExpanded = expandedNodes.has(node.path)
+  const term = searchTerm.trim().toLowerCase()
+  const isExpanded = expandedNodes.has(node.path) || (!!term && node.type === 'directory')
+  const isChanged = changedFiles?.has(node.path) ?? false
   const isSelected = selectedFile === node.path
   const isMultiSelected = selectedFiles.includes(node.path)
   const { icon: Icon, color } = getFileIcon(node.name, node.type === 'directory')
   
-  // Filter based on search term
-  const matchesSearch = !searchTerm || 
-    node.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (node.children?.some(child => child.name.toLowerCase().includes(searchTerm.toLowerCase())))
-
-  if (!matchesSearch && node.type === 'file') return null
+  if (term && !containsMatch(node, term)) return null
 
   const handleClick = () => {
     if (node.type === 'directory') {
@@ -141,11 +148,6 @@ function TreeNode({
         onFileSelect(node.path, node)
       }
     }
-  }
-
-  const handleCheckboxClick = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    onFileToggle(node.path)
   }
 
   return (
@@ -186,6 +188,7 @@ function TreeNode({
             type="checkbox"
             checked={isMultiSelected}
             onChange={() => onFileToggle(node.path)}
+            onClick={(e) => e.stopPropagation()}
             className="h-3 w-3"
           />
         )}
@@ -202,7 +205,11 @@ function TreeNode({
           <span className="text-sm truncate flex-1">{node.name}</span>
           
           {/* File Count Badge for Directories */}
-          {node.type === 'directory' && node.file_count && (
+          {isChanged && (
+            <span className="h-2 w-2 rounded-full bg-orange-500" title="Changed on disk since this snapshot" />
+          )}
+
+          {node.type === 'directory' && !!node.file_count && (
             <Badge variant="secondary" className="text-xs h-4 px-1">
               {node.file_count}
             </Badge>
@@ -219,12 +226,7 @@ function TreeNode({
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
           >
-            {node.children
-              .filter((child: FileTreeNode) => !searchTerm || 
-                child.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                child.type === 'directory'
-              )
-              .map((child: FileTreeNode) => (
+            {node.children.map((child) => (
                 <TreeNode
                   key={child.path}
                   node={child}
@@ -237,6 +239,7 @@ function TreeNode({
                   onFileToggle={onFileToggle}
                   multiSelect={multiSelect}
                   searchTerm={searchTerm}
+                  changedFiles={changedFiles}
                 />
               ))}
           </motion.div>
@@ -252,10 +255,11 @@ export function FileTree({
   onFileSelect, 
   selectedFiles, 
   onFileToggle, 
-  multiSelect 
+  multiSelect,
+  changedFiles,
 }: FileTreeProps) {
-  const { data: fileTree, isLoading, error } = useFileTree(snapshotId)
-  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set(['/']))
+  const { data: fileTree, isPending, error } = useFileTree(snapshotId)
+  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set(['/', '~']))
   const [searchTerm, setSearchTerm] = useState('')
 
   const handleToggleExpand = (path: string) => {
@@ -272,7 +276,11 @@ export function FileTree({
     setSearchTerm('')
   }
 
-  if (isLoading) {
+  if (!snapshotId) {
+    return <div className="p-4 text-center text-sm text-muted-foreground">No snapshot selected</div>
+  }
+
+  if (isPending) {
     return (
       <div className="p-4 space-y-2">
         <Skeleton className="h-8 w-full" />
@@ -337,6 +345,7 @@ export function FileTree({
               onFileToggle={onFileToggle}
               multiSelect={multiSelect}
               searchTerm={searchTerm}
+              changedFiles={changedFiles}
             />
           ))}
         </div>

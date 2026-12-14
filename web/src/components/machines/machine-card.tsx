@@ -8,7 +8,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { motion } from 'framer-motion'
@@ -17,7 +16,6 @@ import {
   Monitor, 
   MoreVertical, 
   RefreshCw, 
-  Trash2, 
   Copy,
   Wifi,
   WifiOff,
@@ -50,11 +48,12 @@ export function MachineCard({
   const now = new Date()
   const lastSeen = new Date(machine.last_seen)
   const minutesSinceLastSeen = (now.getTime() - lastSeen.getTime()) / (1000 * 60)
-  const isActive = minutesSinceLastSeen < 5
+  // Other machines only report in through git sync, so "seen recently" is the best we can say.
+  const isActive = isCurrentMachine || minutesSinceLastSeen < 5
 
   const lastSync = machine.last_sync ? new Date(machine.last_sync) : null
   const hoursSinceLastSync = lastSync ? (now.getTime() - lastSync.getTime()) / (1000 * 60 * 60) : null
-  const isOutOfSync = !lastSync || (hoursSinceLastSync && hoursSinceLastSync > 24)
+  const isOutOfSync = !lastSync || (hoursSinceLastSync !== null && hoursSinceLastSync > 24)
 
   const getStatusColor = () => {
     if (machine.sync_status === 'syncing') return 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300'
@@ -72,7 +71,7 @@ export function MachineCard({
 
   const getStatusText = () => {
     if (machine.sync_status === 'syncing') return 'Syncing'
-    if (!isActive) return 'Offline'
+    if (!isActive) return 'Not seen recently'
     if (isOutOfSync) return 'Out of Sync'
     return 'Active'
   }
@@ -136,19 +135,14 @@ export function MachineCard({
                   <MoreVertical className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent align="end" data-no-card-click>
                 <DropdownMenuItem onClick={onSync}>
                   <RefreshCw className="h-4 w-4 mr-2" />
-                  Sync Now
+                  Sync repository now
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={copyMachineId}>
                   <Copy className="h-4 w-4 mr-2" />
                   Copy Machine ID
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-destructive">
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Remove Machine
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -226,7 +220,7 @@ export function MachineCard({
               <HardDrive className="h-3 w-3" />
               <span>{machine.snapshot_count} snapshots</span>
             </div>
-            {machine.package_count && (
+            {!!machine.package_count && (
               <div className="flex items-center gap-1">
                 <Cpu className="h-3 w-3" />
                 <span>{machine.package_count} packages</span>

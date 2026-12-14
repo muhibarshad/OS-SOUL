@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  daemon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Unit and API tests (real watcher, WebSocket, restore, vault)
+        run: cargo test
+      - name: Build release binary
+        run: cargo build --release
+      - name: Two-machine sync end-to-end
+        run: |
+          git config --global user.email ci@example.com
+          git config --global user.name ci
+          scripts/e2e-two-machines.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uds-linux-x86_64
+          path: target/release/uds
+
+  dashboard:
+    runs-on: ubuntu-latest
+    needs: daemon
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test -- --ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Dashboard client against a real daemon
+        working-directory: .
+        run: cargo build --release && scripts/e2e-dashboard.sh

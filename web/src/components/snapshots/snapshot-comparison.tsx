@@ -25,9 +25,9 @@ interface SnapshotComparisonProps {
 }
 
 export function SnapshotComparison({ snapshotA, snapshotB, onClose }: SnapshotComparisonProps) {
-  const { data: comparison, isLoading, error } = useSnapshotComparison(snapshotA, snapshotB)
+  const { data: comparison, isPending, error } = useSnapshotComparison(snapshotA, snapshotB)
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <motion.div
         initial={{ opacity: 0, y: 20 }}

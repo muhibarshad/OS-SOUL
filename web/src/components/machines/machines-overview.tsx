@@ -1,11 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import {
   Select,
@@ -32,9 +31,10 @@ import { MachineCard } from './machine-card'
 import { MachineDetailPanel } from './machine-detail-panel'
 import { MachineComparison } from './machine-comparison'
 import { AddMachineDialog } from './add-machine-dialog'
-import { useMachines } from '@/hooks/use-api'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { udsClient } from '@/lib/api'
+import { useCurrentMachine, useMachines, useSyncStatus, useTriggerSync } from '@/hooks/use-api'
+import { useWebSocketContext } from '@/components/providers/websocket-provider'
+import Link from 'next/link'
+import { RESULT_TOAST } from '@/lib/websocket'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
@@ -46,12 +46,14 @@ import {
   GitBranch,
   AlertTriangle,
   CheckCircle,
-  Clock,
   Search,
   ArrowUpDown,
   Loader2
 } from 'lucide-react'
 import type { Machine } from '@/types'
+
+type StatusFilter = 'all' | 'active' | 'stale'
+type SortKey = 'hostname' | 'last_sync' | 'os_version'
 
 export function MachinesOverview() {
   const [selectedMachine, setSelectedMachine] = useState<Machine | null>(null)
@@ -60,63 +62,22 @@ export function MachinesOverview() {
   const [isComparisonOpen, setIsComparisonOpen] = useState(false)
   const [isAddMachineOpen, setIsAddMachineOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'syncing'>('all')
-  const [sortBy, setSortBy] = useState<'hostname' | 'last_sync' | 'os_version'>('last_sync')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [sortBy, setSortBy] = useState<SortKey>('last_sync')
 
-  const queryClient = useQueryClient()
+  const { data: machines, isPending } = useMachines()
+  const { data: currentMachine } = useCurrentMachine()
+  const { data: syncStatus } = useSyncStatus()
+  const triggerSync = useTriggerSync()
+  const { operation } = useWebSocketContext()
+  const syncOperation = operation?.kind === 'sync' ? operation : null
+  const isSyncing = triggerSync.isPending || syncStatus?.state === 'syncing' || !!syncOperation
 
-  const { data: machines, isLoading } = useMachines()
-  const { data: currentMachine } = useQuery({
-    queryKey: ['current-machine'],
-    queryFn: () => udsClient.getCurrentMachine(),
-  })
-  const { data: syncStatus } = useQuery({
-    queryKey: ['multi-machine-sync-status'],
-    queryFn: () => udsClient.getMultiMachineSyncStatus(),
-    refetchInterval: 5000,
-  })
-
-  const syncAllMutation = useMutation({
-    mutationFn: () => udsClient.syncAllMachines(),
-    onSuccess: () => {
-      toast.success('Sync started for all machines')
-      queryClient.invalidateQueries({ queryKey: ['machines'] })
-      queryClient.invalidateQueries({ queryKey: ['multi-machine-sync-status'] })
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to start sync', {
-        description: error.message,
-      })
-    },
-  })
-
-  const syncMachineMutation = useMutation({
-    mutationFn: (machineId: string) => udsClient.syncMachine(machineId),
-    onSuccess: () => {
-      toast.success('Machine sync started')
-      queryClient.invalidateQueries({ queryKey: ['machines'] })
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to start machine sync', {
-        description: error.message,
-      })
-    },
-  })
-
-  const removeMachineMutation = useMutation({
-    mutationFn: (machineId: string) => udsClient.removeMachine(machineId),
-    onSuccess: () => {
-      toast.success('Machine removed successfully')
-      queryClient.invalidateQueries({ queryKey: ['machines'] })
-      setIsDetailPanelOpen(false)
-      setSelectedMachine(null)
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to remove machine', {
-        description: error.message,
-      })
-    },
-  })
+  const runSync = () =>
+    triggerSync.mutate(undefined, {
+      onSuccess: (res) => toast.success('Sync completed', { id: RESULT_TOAST.sync, description: res.message }),
+      onError: (error) => toast.error('Sync failed', { id: RESULT_TOAST.sync, description: error.message }),
+    })
 
   const handleMachineClick = (machine: Machine) => {
     setSelectedMachine(machine)
@@ -134,9 +95,12 @@ export function MachinesOverview() {
   }
 
   const handleCompareClick = () => {
-    if (selectedMachines.size >= 2) {
-      setIsComparisonOpen(true)
-    }
+    if (selectedMachines.size === 2) setIsComparisonOpen(true)
+  }
+
+  const isStale = (machine: Machine) => {
+    if (!machine.last_sync) return true
+    return Date.now() - new Date(machine.last_sync).getTime() > 24 * 60 * 60 * 1000
   }
 
   const filteredAndSortedMachines = machines
@@ -146,20 +110,8 @@ export function MachinesOverview() {
         return false
       }
       
-      // Status filter
-      if (statusFilter !== 'all') {
-        const now = new Date()
-        const lastSeen = new Date(machine.last_seen)
-        const minutesSinceLastSeen = (now.getTime() - lastSeen.getTime()) / (1000 * 60)
-        
-        const isActive = minutesSinceLastSeen < 5
-        const isSyncing = machine.sync_status === 'syncing'
-        
-        if (statusFilter === 'active' && !isActive) return false
-        if (statusFilter === 'inactive' && isActive) return false
-        if (statusFilter === 'syncing' && !isSyncing) return false
-      }
-      
+      if (statusFilter === 'stale' && !isStale(machine)) return false
+      if (statusFilter === 'active' && isStale(machine)) return false
       return true
     })
     ?.sort((a, b) => {
@@ -175,22 +127,10 @@ export function MachinesOverview() {
       }
     }) || []
 
-  const activeMachines = machines?.filter(machine => {
-    const now = new Date()
-    const lastSeen = new Date(machine.last_seen)
-    const minutesSinceLastSeen = (now.getTime() - lastSeen.getTime()) / (1000 * 60)
-    return minutesSinceLastSeen < 5
-  }) || []
+  const outOfSyncMachines = machines?.filter(isStale) || []
+  const [compareA, compareB] = Array.from(selectedMachines)
 
-  const outOfSyncMachines = machines?.filter(machine => {
-    const now = new Date()
-    const lastSync = machine.last_sync ? new Date(machine.last_sync) : null
-    if (!lastSync) return true
-    const hoursSinceLastSync = (now.getTime() - lastSync.getTime()) / (1000 * 60 * 60)
-    return hoursSinceLastSync > 24
-  }) || []
-
-  if (isLoading) {
+  if (isPending) {
     return (
       <div className="flex items-center justify-center py-12">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -205,59 +145,82 @@ export function MachinesOverview() {
       transition={{ duration: 0.5 }}
       className="space-y-6"
     >
-      {/* Multi-Machine Sync Status */}
-      {syncStatus && (
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <GitBranch className="h-5 w-5" />
-                  <h3 className="text-lg font-semibold">Multi-Machine Sync</h3>
-                </div>
-                {syncStatus.is_syncing && (
-                  <Badge variant="secondary" className="animate-pulse">
-                    <RefreshCw className="h-3 w-3 mr-1 animate-spin" />
-                    Syncing
-                  </Badge>
-                )}
+      {/* Git sync status */}
+      <Card>
+        <CardContent className="pt-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <GitBranch className="h-5 w-5" />
+                <h3 className="text-lg font-semibold">Git sync</h3>
               </div>
-              <Button 
-                onClick={() => syncAllMutation.mutate()}
-                disabled={syncAllMutation.isPending || syncStatus.is_syncing}
-              >
-                {syncAllMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4 mr-2" />
-                )}
-                Sync All
-              </Button>
+              {isSyncing && (
+                <Badge variant="secondary" className="animate-pulse">
+                  <RefreshCw className="mr-1 h-3 w-3 animate-spin" />
+                  Syncing
+                </Badge>
+              )}
+              {syncStatus?.state === 'error' && <Badge variant="destructive">Error</Badge>}
             </div>
+            <Button onClick={runSync} disabled={isSyncing || syncStatus?.configured === false}>
+              {isSyncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              Sync now
+            </Button>
+          </div>
 
-            {syncStatus.is_syncing && (
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span>Progress: {syncStatus.completed_machines}/{syncStatus.total_machines} machines</span>
-                  <span>{Math.round((syncStatus.completed_machines / syncStatus.total_machines) * 100)}%</span>
-                </div>
-                <Progress value={(syncStatus.completed_machines / syncStatus.total_machines) * 100} />
+          {syncStatus && !syncStatus.configured ? (
+            <p className="text-sm text-muted-foreground">
+              No git remote configured. Set one in{' '}
+              <Link href="/settings" className="underline">
+                Settings
+              </Link>{' '}
+              to share snapshots between machines.
+            </p>
+          ) : syncStatus ? (
+            <div className="grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+              <div className="col-span-2 min-w-0">
+                <p className="text-muted-foreground">Remote</p>
+                <p className="truncate font-mono text-xs">{syncStatus.remote_url}</p>
               </div>
-            )}
+              <div>
+                <p className="text-muted-foreground">Last sync</p>
+                <p>{syncStatus.last_sync ? formatDistanceToNow(new Date(syncStatus.last_sync), { addSuffix: true }) : 'Never'}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Ahead / behind</p>
+                <p>
+                  {syncStatus.ahead} / {syncStatus.behind}
+                </p>
+              </div>
+            </div>
+          ) : null}
 
-            {outOfSyncMachines.length > 0 && (
-              <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg">
-                <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
-                  <AlertTriangle className="h-4 w-4" />
-                  <span className="font-medium">
-                    {outOfSyncMachines.length} machine{outOfSyncMachines.length > 1 ? 's' : ''} out of sync
-                  </span>
-                </div>
+          {syncOperation && (
+            <div className="mt-4 space-y-2">
+              <div className="flex justify-between text-sm">
+                <span>{syncOperation.stage}</span>
+                <span>{Math.round(syncOperation.progress)}%</span>
               </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+              <Progress value={syncOperation.progress} />
+            </div>
+          )}
+
+          {syncStatus?.last_error && (
+            <p className="mt-4 text-sm text-red-600">{syncStatus.last_error}</p>
+          )}
+
+          {outOfSyncMachines.length > 0 && (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+              <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+                <AlertTriangle className="h-4 w-4" />
+                <span className="font-medium">
+                  {outOfSyncMachines.length} machine{outOfSyncMachines.length > 1 ? 's' : ''} not synced in the last 24 hours
+                </span>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Filters and Controls */}
       <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
@@ -272,20 +235,19 @@ export function MachinesOverview() {
             />
           </div>
           
-          <Select value={statusFilter} onValueChange={(value: any) => setStatusFilter(value)}>
+          <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
             <SelectTrigger className="w-40">
               <Filter className="h-4 w-4 mr-2" />
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Machines</SelectItem>
-              <SelectItem value="active">Active Only</SelectItem>
-              <SelectItem value="inactive">Inactive</SelectItem>
-              <SelectItem value="syncing">Syncing</SelectItem>
+              <SelectItem value="all">All machines</SelectItem>
+              <SelectItem value="active">Synced in 24h</SelectItem>
+              <SelectItem value="stale">Not synced in 24h</SelectItem>
             </SelectContent>
           </Select>
 
-          <Select value={sortBy} onValueChange={(value: any) => setSortBy(value)}>
+          <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortKey)}>
             <SelectTrigger className="w-40">
               <ArrowUpDown className="h-4 w-4 mr-2" />
               <SelectValue />
@@ -299,9 +261,9 @@ export function MachinesOverview() {
         </div>
 
         <div className="flex gap-2">
-          {selectedMachines.size >= 2 && (
-            <Button variant="outline" onClick={handleCompareClick}>
-              Compare ({selectedMachines.size})
+          {selectedMachines.size > 0 && (
+            <Button variant="outline" onClick={handleCompareClick} disabled={selectedMachines.size !== 2}>
+              {selectedMachines.size === 2 ? 'Compare 2 machines' : 'Select 2 machines to compare'}
             </Button>
           )}
           <Button onClick={() => setIsAddMachineOpen(true)}>
@@ -329,8 +291,8 @@ export function MachinesOverview() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-muted-foreground">Active</p>
-                <p className="text-2xl font-bold text-green-600">{activeMachines.length}</p>
+                <p className="text-sm font-medium text-muted-foreground">Synced in 24h</p>
+                <p className="text-2xl font-bold text-green-600">{(machines?.length || 0) - outOfSyncMachines.length}</p>
               </div>
               <CheckCircle className="h-8 w-8 text-green-600" />
             </div>
@@ -341,7 +303,7 @@ export function MachinesOverview() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-muted-foreground">Out of Sync</p>
+                <p className="text-sm font-medium text-muted-foreground">Not synced in 24h</p>
                 <p className="text-2xl font-bold text-amber-600">{outOfSyncMachines.length}</p>
               </div>
               <AlertTriangle className="h-8 w-8 text-amber-600" />
@@ -353,9 +315,9 @@ export function MachinesOverview() {
           <CardContent className="pt-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-muted-foreground">Syncing</p>
+                <p className="text-sm font-medium text-muted-foreground">Snapshots</p>
                 <p className="text-2xl font-bold text-blue-600">
-                  {machines?.filter(m => m.sync_status === 'syncing').length || 0}
+                  {machines?.reduce((n, m) => n + m.snapshot_count, 0) || 0}
                 </p>
               </div>
               <RefreshCw className="h-8 w-8 text-blue-600" />
@@ -375,7 +337,7 @@ export function MachinesOverview() {
               isSelected={selectedMachines.has(machine.id)}
               onSelect={(selected) => handleMachineSelect(machine.id, selected)}
               onClick={() => handleMachineClick(machine)}
-              onSync={() => syncMachineMutation.mutate(machine.id)}
+              onSync={runSync}
             />
           ))}
         </AnimatePresence>
@@ -393,7 +355,7 @@ export function MachinesOverview() {
             <CardContent className="text-center">
               <Plus className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
               <p className="font-medium">Add New Machine</p>
-              <p className="text-sm text-muted-foreground">Set up UDS on another device</p>
+              <p className="text-sm text-muted-foreground">How to connect another device</p>
             </CardContent>
           </Card>
         </motion.div>
@@ -419,15 +381,15 @@ export function MachinesOverview() {
               )}
             </SheetTitle>
             <SheetDescription>
-              Machine details and sync information
+              Snapshots and packages captured on this machine
             </SheetDescription>
           </SheetHeader>
           
           {selectedMachine && (
             <MachineDetailPanel
               machine={selectedMachine}
-              onSync={() => syncMachineMutation.mutate(selectedMachine.id)}
-              onRemove={() => removeMachineMutation.mutate(selectedMachine.id)}
+              onSync={runSync}
+              isSyncing={isSyncing}
               isCurrentMachine={currentMachine?.id === selectedMachine.id}
             />
           )}
@@ -440,14 +402,11 @@ export function MachinesOverview() {
           <DialogHeader>
             <DialogTitle>Machine Comparison</DialogTitle>
             <DialogDescription>
-              Compare packages, configurations, and settings across selected machines
+              Packages in the latest snapshot of each machine
             </DialogDescription>
           </DialogHeader>
           
-          <MachineComparison
-            machineIds={Array.from(selectedMachines)}
-            machines={machines || []}
-          />
+          {compareA && compareB && <MachineComparison machineA={compareA} machineB={compareB} />}
         </DialogContent>
       </Dialog>
 

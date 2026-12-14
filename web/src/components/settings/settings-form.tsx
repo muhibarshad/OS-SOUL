@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,23 +31,19 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { udsClient } from '@/lib/api'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useResetSettings, useSettings, useTestSync, useUpdateSettings } from '@/hooks/use-api'
 import { motion } from 'framer-motion'
 import { toast } from 'sonner'
-import { 
-  Settings, 
-  GitBranch, 
-  FolderOpen, 
-  Shield, 
+import {
+  Settings,
+  GitBranch,
+  FolderOpen,
+  Shield,
   Wrench,
   Sun,
   Moon,
   Monitor,
   TestTube,
-  Download,
-  Upload,
-  Trash2,
   RotateCcw,
   Plus,
   X,
@@ -57,46 +53,12 @@ import {
   Unlock,
   AlertTriangle,
   CheckCircle,
-  Loader2
+  Loader2,
 } from 'lucide-react'
+import type { DeepPartial, UdsSettings } from '@/types'
 
-interface SettingsFormData {
-  general: {
-    machine_name: string
-    default_snapshot_message: string
-    auto_snapshot_frequency: string
-    enable_notifications: boolean
-    theme: string
-  }
-  sync: {
-    git_remote_url: string
-    auto_sync_enabled: boolean
-    sync_on_package_install: boolean
-    sync_on_config_change: boolean
-    conflict_resolution: string
-    git_credentials: {
-      type: string
-      ssh_key_path?: string
-      https_token?: string
-    }
-  }
-  tracking: {
-    tracked_directories: string[]
-    udsignore_patterns: string
-    max_file_size_mb: number
-    binary_file_handling: string
-  }
-  vault: {
-    status: string
-    encryption_method: string
-    tracked_secret_locations: string[]
-    auto_lock_after_minutes: number
-  }
-  advanced: {
-    database_path: string
-    log_level: string
-  }
-}
+type SettingsFormData = UdsSettings
+type Section = keyof SettingsFormData
 
 export function SettingsForm() {
   const [activeTab, setActiveTab] = useState('general')
@@ -105,190 +67,100 @@ export function SettingsForm() {
   const [showToken, setShowToken] = useState(false)
   const [newDirectory, setNewDirectory] = useState('')
   const [newSecretLocation, setNewSecretLocation] = useState('')
-  const [testingConnection, setTestingConnection] = useState(false)
-  
-  const queryClient = useQueryClient()
 
-  const { data: settings, isLoading } = useQuery({
-    queryKey: ['settings'],
-    queryFn: () => udsClient.getSettings(),
-  })
-
-  const saveSettingsMutation = useMutation({
-    mutationFn: (data: SettingsFormData) => udsClient.updateSettings(data),
-    onSuccess: () => {
-      toast.success('Settings saved successfully')
-      setHasChanges(false)
-      queryClient.invalidateQueries({ queryKey: ['settings'] })
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to save settings', {
-        description: error.message,
-      })
-    },
-  })
-
-  const testConnectionMutation = useMutation({
-    mutationFn: ({ url, credentials }: { url: string; credentials: unknown }) =>
-      udsClient.testGitConnection(url, credentials),
-    onSuccess: (result) => {
-      if (result.success) {
-        toast.success('Git connection successful')
-      } else {
-        toast.error('Git connection failed', {
-          description: result.message,
-        })
-      }
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to test connection', {
-        description: error.message,
-      })
-    },
-  })
-
-  const clearCacheMutation = useMutation({
-    mutationFn: () => udsClient.clearCache(),
-    onSuccess: () => {
-      toast.success('Cache cleared successfully')
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to clear cache', {
-        description: error.message,
-      })
-    },
-  })
-
-  const resetSettingsMutation = useMutation({
-    mutationFn: () => udsClient.resetToDefaults(),
-    onSuccess: () => {
-      toast.success('Settings reset to defaults')
-      queryClient.invalidateQueries({ queryKey: ['settings'] })
-      setHasChanges(false)
-    },
-    onError: (error: Error) => {
-      toast.error('Failed to reset settings', {
-        description: error.message,
-      })
-    },
-  })
+  const { data: settings, isPending, error } = useSettings()
+  const saveSettingsMutation = useUpdateSettings()
+  const testConnectionMutation = useTestSync()
+  const resetSettingsMutation = useResetSettings()
+  const testingConnection = testConnectionMutation.isPending
 
   useEffect(() => {
-    if (settings && !formData) {
-      setFormData(settings)
-    }
-  }, [settings, formData])
+    if (settings && !hasChanges) setFormData(settings)
+  }, [settings, hasChanges])
 
-  const updateFormData = (section: keyof SettingsFormData, field: string, value: unknown) => {
-    if (!formData) return
-    
-    setFormData(prev => ({
-      ...prev!,
-      [section]: {
-        ...prev![section],
-        [field]: value
-      }
-    }))
+  const updateFormData = <S extends Section, K extends keyof SettingsFormData[S]>(
+    section: S,
+    field: K,
+    value: SettingsFormData[S][K],
+  ) => {
+    setFormData((prev) => (prev ? { ...prev, [section]: { ...prev[section], [field]: value } } : prev))
     setHasChanges(true)
   }
 
   const handleSave = () => {
-    if (formData) {
-      saveSettingsMutation.mutate(formData)
+    if (!formData) return
+    // The daemon never returns https_token; only send it when the user typed a new one.
+    const { https_token, ...credentials } = formData.sync.git_credentials
+    const patch: DeepPartial<UdsSettings> = {
+      ...formData,
+      sync: { ...formData.sync, git_credentials: https_token ? { ...credentials, https_token } : credentials },
     }
+    saveSettingsMutation.mutate(patch, {
+      onSuccess: () => {
+        toast.success('Settings saved')
+        setHasChanges(false)
+      },
+      onError: (e) => toast.error('Failed to save settings', { description: e.message }),
+    })
   }
 
   const handleDiscard = () => {
-    if (settings) {
-      setFormData(settings)
-      setHasChanges(false)
-    }
+    if (settings) setFormData(settings)
+    setHasChanges(false)
   }
+
+  const handleReset = () =>
+    resetSettingsMutation.mutate(undefined, {
+      onSuccess: (fresh) => {
+        setFormData(fresh)
+        setHasChanges(false)
+        toast.success('Settings reset to defaults')
+      },
+      onError: (e) => toast.error('Failed to reset settings', { description: e.message }),
+    })
 
   const handleTestConnection = () => {
     if (!formData) return
-    
-    setTestingConnection(true)
-    testConnectionMutation.mutate({
-      url: formData.sync.git_remote_url,
-      credentials: formData.sync.git_credentials
+    testConnectionMutation.mutate(formData.sync.git_remote_url, {
+      onSuccess: (result) =>
+        result.ok
+          ? toast.success('Git remote reachable', { description: result.message })
+          : toast.error('Git remote not reachable', { description: result.message }),
+      onError: (e) => toast.error('Failed to test the remote', { description: e.message }),
     })
-    setTimeout(() => setTestingConnection(false), 2000)
   }
 
   const addDirectory = () => {
     if (!formData || !newDirectory.trim()) return
-    
-    const updatedDirectories = [...formData.tracking.tracked_directories, newDirectory.trim()]
-    updateFormData('tracking', 'tracked_directories', updatedDirectories)
+    updateFormData('tracking', 'tracked_directories', [...formData.tracking.tracked_directories, newDirectory.trim()])
     setNewDirectory('')
   }
 
   const removeDirectory = (index: number) => {
     if (!formData) return
-    
-    const updatedDirectories = formData.tracking.tracked_directories.filter((_, i) => i !== index)
-    updateFormData('tracking', 'tracked_directories', updatedDirectories)
+    updateFormData('tracking', 'tracked_directories', formData.tracking.tracked_directories.filter((_, i) => i !== index))
   }
 
   const addSecretLocation = () => {
     if (!formData || !newSecretLocation.trim()) return
-    
-    const updatedLocations = [...formData.vault.tracked_secret_locations, newSecretLocation.trim()]
-    updateFormData('vault', 'tracked_secret_locations', updatedLocations)
+    updateFormData('vault', 'tracked_secret_locations', [...formData.vault.tracked_secret_locations, newSecretLocation.trim()])
     setNewSecretLocation('')
   }
 
   const removeSecretLocation = (index: number) => {
     if (!formData) return
-    
-    const updatedLocations = formData.vault.tracked_secret_locations.filter((_, i) => i !== index)
-    updateFormData('vault', 'tracked_secret_locations', updatedLocations)
+    updateFormData('vault', 'tracked_secret_locations', formData.vault.tracked_secret_locations.filter((_, i) => i !== index))
   }
 
-  const handleExportSettings = async () => {
-    try {
-      const blob = await udsClient.exportSettings()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'uds-settings.json'
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      toast.success('Settings exported successfully')
-    } catch (error: unknown) {
-      toast.error('Failed to export settings', {
-        description: error instanceof Error ? error.message : 'Unknown error',
-      })
-    }
+  if (error && !formData) {
+    return (
+      <div className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+        Could not load settings: {error.message}
+      </div>
+    )
   }
 
-  const handleImportSettings = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    // Reset the input
-    event.target.value = ''
-
-    try {
-      udsClient.importSettings(file).then(() => {
-        toast.success('Settings imported successfully')
-        queryClient.invalidateQueries({ queryKey: ['settings'] })
-      }).catch((error: unknown) => {
-        toast.error('Failed to import settings', {
-          description: error instanceof Error ? error.message : 'Unknown error',
-        })
-      })
-    } catch (error: unknown) {
-      toast.error('Failed to import settings', {
-        description: error instanceof Error ? error.message : 'Unknown error',
-      })
-    }
-  }
-
-  if (isLoading || !formData) {
+  if (isPending || !formData) {
     return (
       <div className="flex items-center justify-center py-12">
         <Loader2 className="h-8 w-8 animate-spin" />
@@ -361,7 +233,7 @@ export function SettingsForm() {
                 <Label>Auto-snapshot Frequency</Label>
                 <Select
                   value={formData.general.auto_snapshot_frequency}
-                  onValueChange={(value) => updateFormData('general', 'auto_snapshot_frequency', value)}
+                  onValueChange={(value) => updateFormData('general', 'auto_snapshot_frequency', value as UdsSettings['general']['auto_snapshot_frequency'])}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -394,7 +266,7 @@ export function SettingsForm() {
                 <Label>Theme</Label>
                 <Select
                   value={formData.general.theme}
-                  onValueChange={(value) => updateFormData('general', 'theme', value)}
+                  onValueChange={(value) => updateFormData('general', 'theme', value as UdsSettings['general']['theme'])}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -500,7 +372,7 @@ export function SettingsForm() {
                 <Label>Conflict Resolution Strategy</Label>
                 <Select
                   value={formData.sync.conflict_resolution}
-                  onValueChange={(value) => updateFormData('sync', 'conflict_resolution', value)}
+                  onValueChange={(value) => updateFormData('sync', 'conflict_resolution', value as UdsSettings['sync']['conflict_resolution'])}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -519,7 +391,7 @@ export function SettingsForm() {
                 <Label>Git Credentials</Label>
                 <Select
                   value={formData.sync.git_credentials.type}
-                  onValueChange={(value) => updateFormData('sync', 'git_credentials', { ...formData.sync.git_credentials, type: value })}
+                  onValueChange={(value) => updateFormData('sync', 'git_credentials', { ...formData.sync.git_credentials, type: value as 'ssh' | 'https' })}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -555,7 +427,7 @@ export function SettingsForm() {
                           ...formData.sync.git_credentials, 
                           https_token: e.target.value 
                         })}
-                        placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                        placeholder="Leave empty to keep the stored token"
                         className="pr-10"
                       />
                       <Button
@@ -677,7 +549,7 @@ export function SettingsForm() {
                 <Label>Binary File Handling</Label>
                 <Select
                   value={formData.tracking.binary_file_handling}
-                  onValueChange={(value) => updateFormData('tracking', 'binary_file_handling', value)}
+                  onValueChange={(value) => updateFormData('tracking', 'binary_file_handling', value as UdsSettings['tracking']['binary_file_handling'])}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -811,13 +683,6 @@ export function SettingsForm() {
                   </div>
                 </ScrollArea>
               </div>
-
-              <div className="flex gap-2">
-                <Button variant="outline" className="flex-1">
-                  <Download className="h-4 w-4 mr-2" />
-                  Backup Vault Key
-                </Button>
-              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -851,7 +716,7 @@ export function SettingsForm() {
                 <Label>Log Level</Label>
                 <Select
                   value={formData.advanced.log_level}
-                  onValueChange={(value) => updateFormData('advanced', 'log_level', value)}
+                  onValueChange={(value) => updateFormData('advanced', 'log_level', value as UdsSettings['advanced']['log_level'])}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -870,19 +735,6 @@ export function SettingsForm() {
               <div className="space-y-4">
                 <Label>Maintenance</Label>
                 <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => clearCacheMutation.mutate()}
-                    disabled={clearCacheMutation.isPending}
-                  >
-                    {clearCacheMutation.isPending ? (
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-4 w-4 mr-2" />
-                    )}
-                    Clear Cache
-                  </Button>
-
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button variant="outline">
@@ -900,7 +752,7 @@ export function SettingsForm() {
                       <AlertDialogFooter>
                         <AlertDialogCancel>Cancel</AlertDialogCancel>
                         <AlertDialogAction
-                          onClick={() => resetSettingsMutation.mutate()}
+                          onClick={handleReset}
                           className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                         >
                           Reset Settings
@@ -911,30 +763,6 @@ export function SettingsForm() {
                 </div>
               </div>
 
-              <Separator />
-
-              <div className="space-y-4">
-                <Label>Import/Export</Label>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={handleExportSettings}>
-                    <Download className="h-4 w-4 mr-2" />
-                    Export Settings
-                  </Button>
-
-                  <div className="relative">
-                    <input
-                      type="file"
-                      accept=".json"
-                      onChange={handleImportSettings}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    />
-                    <Button variant="outline">
-                      <Upload className="h-4 w-4 mr-2" />
-                      Import Settings
-                    </Button>
-                  </div>
-                </div>
-              </div>
             </CardContent>
           </Card>
         </TabsContent>

@@ -11,9 +11,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { StatusBadge } from '@/components/shared/status-badge'
-import { useSnapshots } from '@/hooks/use-api'
-import { udsClient } from '@/lib/api'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { RestoreDialog } from '@/components/snapshots/restore-panel'
+import { useDeleteSnapshot, useSnapshots, type SnapshotFilters } from '@/hooks/use-api'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatDistanceToNow, format } from 'date-fns'
 import { toast } from 'sonner'
@@ -33,7 +33,7 @@ import {
 import { Snapshot } from '@/types'
 
 interface SnapshotsTimelineProps {
-  filters?: { machine?: string; tags?: string[]; dateFrom?: string; dateTo?: string }
+  filters?: SnapshotFilters
   selectedSnapshot?: string
   onSelectSnapshot: (snapshot: Snapshot) => void
   compareMode: boolean
@@ -49,50 +49,22 @@ export function SnapshotsTimeline({
   selectedForComparison,
   onToggleComparison
 }: SnapshotsTimelineProps) {
-  const { data: snapshots, isLoading, error } = useSnapshots(filters)
-  const queryClient = useQueryClient()
-
-  const deleteSnapshotMutation = useMutation({
-    mutationFn: (id: string) => udsClient.deleteSnapshot(id),
-    onSuccess: () => {
-      toast.success('Snapshot deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['snapshots'] })
-    },
-    onError: (error) => {
-      toast.error('Failed to delete snapshot', {
-        description: error.message,
-      })
-    },
-  })
-
-  const restoreSnapshotMutation = useMutation({
-    mutationFn: (id: string) => udsClient.restoreSnapshot(id),
-    onSuccess: (operation) => {
-      toast.success('Restore operation started', {
-        description: `Operation ID: ${operation.id}`,
-      })
-      // Could redirect to restore progress page
-    },
-    onError: (error) => {
-      toast.error('Failed to start restore', {
-        description: error.message,
-      })
-    },
-  })
+  const { data: snapshots, isPending, error } = useSnapshots(filters)
+  const deleteSnapshotMutation = useDeleteSnapshot()
+  const [restoreTarget, setRestoreTarget] = useState<Snapshot | null>(null)
 
   const handleDelete = (snapshot: Snapshot) => {
-    if (confirm(`Are you sure you want to delete snapshot "${snapshot.message || snapshot.id.slice(0, 8)}"?`)) {
-      deleteSnapshotMutation.mutate(snapshot.id)
+    if (confirm(`Delete snapshot "${snapshot.message || snapshot.id.slice(0, 8)}"? This cannot be undone.`)) {
+      deleteSnapshotMutation.mutate(snapshot.id, {
+        onSuccess: () => toast.success('Snapshot deleted'),
+        onError: (e) => toast.error('Failed to delete snapshot', { description: e.message }),
+      })
     }
   }
 
-  const handleRestore = (snapshot: Snapshot) => {
-    if (confirm(`Are you sure you want to restore snapshot "${snapshot.message || snapshot.id.slice(0, 8)}"? This will overwrite your current environment.`)) {
-      restoreSnapshotMutation.mutate(snapshot.id)
-    }
-  }
+  const handleRestore = (snapshot: Snapshot) => setRestoreTarget(snapshot)
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <div className="space-y-4">
         {Array.from({ length: 5 }).map((_, i) => (
@@ -147,6 +119,14 @@ export function SnapshotsTimeline({
 
   return (
     <div className="space-y-4">
+      {restoreTarget && (
+        <RestoreDialog
+          snapshotId={restoreTarget.id}
+          snapshotLabel={restoreTarget.message || `snapshot ${restoreTarget.id.slice(0, 8)}`}
+          open
+          onOpenChange={(open) => !open && setRestoreTarget(null)}
+        />
+      )}
       <AnimatePresence>
         {snapshots.map((snapshot, index) => {
           const isSelected = selectedSnapshot === snapshot.id
@@ -281,7 +261,6 @@ export function SnapshotsTimeline({
                                   e.stopPropagation()
                                   handleRestore(snapshot)
                                 }}
-                                disabled={restoreSnapshotMutation.isPending}
                               >
                                 <RotateCcw className="h-3 w-3 mr-1" />
                                 Restore
@@ -292,7 +271,7 @@ export function SnapshotsTimeline({
 
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
+                            <Button variant="ghost" size="sm" onClick={(e) => e.stopPropagation()}>
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -311,7 +290,6 @@ export function SnapshotsTimeline({
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => handleRestore(snapshot)}
-                              disabled={restoreSnapshotMutation.isPending}
                             >
                               <RotateCcw className="h-4 w-4 mr-2" />
                               Restore

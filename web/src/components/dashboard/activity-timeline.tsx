@@ -18,26 +18,24 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 
-const activityIcons = {
+const activityIcons: Record<string, typeof Camera> = {
   capture: Camera,
   restore: Download,
   push: Upload,
   pull: Download,
   sync: RefreshCw,
-  snapshot: Camera, // Added snapshot type
 }
 
-const activityColors = {
+const activityColors: Record<string, string> = {
   capture: 'text-blue-500',
   restore: 'text-green-500',
   push: 'text-purple-500',
   pull: 'text-orange-500',
   sync: 'text-cyan-500',
-  snapshot: 'text-blue-500', // Added snapshot type
 }
 
 export function ActivityTimeline() {
-  const { data: activities, isLoading } = useActivity()
+  const { data: activities, isPending: isLoading } = useActivity(10)
 
   if (isLoading) {
     return (

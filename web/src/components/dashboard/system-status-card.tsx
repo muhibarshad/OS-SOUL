@@ -1,4 +1,3 @@
-"use client"
 'use client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -7,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Progress } from '@/components/ui/progress'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { useStatus } from '@/hooks/use-api'
-import { useWebSocket } from '@/lib/websocket'
+import { useWebSocketContext } from '@/components/providers/websocket-provider'
 import { motion } from 'framer-motion'
 import { formatDistanceToNow } from 'date-fns'
 import { 
@@ -20,9 +19,18 @@ import {
   WifiOff
 } from 'lucide-react'
 
+function formatUptime(seconds: number): string {
+  const d = Math.floor(seconds / 86400)
+  const h = Math.floor((seconds % 86400) / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m`
+}
+
 export function SystemStatusCard() {
-  const { data: status, isLoading } = useStatus()
-  const { isConnected } = useWebSocket()
+  const { data: status, isPending: isLoading } = useStatus()
+  const { isConnected, operation, demo } = useWebSocketContext()
 
   const getSyncStatusColor = (syncStatus: string) => {
     switch (syncStatus) {
@@ -101,7 +109,9 @@ export function SystemStatusCard() {
               System Status
             </div>
             <div className="flex items-center gap-2">
-              {isConnected ? (
+              {demo ? (
+                <Badge variant="outline" className="border-amber-500 text-amber-600">Demo</Badge>
+              ) : isConnected ? (
                 <Wifi className="h-4 w-4 text-green-500" />
               ) : (
                 <WifiOff className="h-4 w-4 text-red-500" />
@@ -117,6 +127,12 @@ export function SystemStatusCard() {
               <span className="text-sm text-muted-foreground">Machine</span>
               <Badge variant="outline">{status?.hostname || 'Unknown'}</Badge>
             </div>
+            {status && (
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>uds v{status.version}</span>
+                <span>up {formatUptime(status.uptime)}</span>
+              </div>
+            )}
           </div>
 
           {/* Sync Status */}
@@ -131,15 +147,15 @@ export function SystemStatusCard() {
               </div>
             </div>
             
-            {status?.sync_progress !== undefined && (
+            {operation && (
               <motion.div
                 initial={{ opacity: 0, scaleX: 0 }}
                 animate={{ opacity: 1, scaleX: 1 }}
                 transition={{ duration: 0.3 }}
               >
-                <Progress value={status.sync_progress} className="h-2" />
+                <Progress value={operation.progress} className="h-2" />
                 <p className="text-xs text-muted-foreground mt-1">
-                  {status.sync_progress}% complete
+                  <span className="capitalize">{operation.kind}</span>: {operation.stage || 'working'} ({operation.progress}%)
                 </p>
               </motion.div>
             )}

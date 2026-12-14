@@ -1,12 +1,11 @@
-"use client"
 'use client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { udsClient } from '@/lib/api'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCreateSnapshot, useDashboardMetrics, useTriggerSync } from '@/hooks/use-api'
 import { motion } from 'framer-motion'
 import { toast } from 'sonner'
+import { RESULT_TOAST } from '@/lib/websocket'
 import { 
   Camera, 
   RefreshCw, 
@@ -55,46 +54,36 @@ const quickActions = [
 
 export function QuickActionsCard() {
   const router = useRouter()
-  const queryClient = useQueryClient()
+  const { data: metrics } = useDashboardMetrics()
+  const createSnapshotMutation = useCreateSnapshot()
+  const triggerSyncMutation = useTriggerSync()
 
-  const createSnapshotMutation = useMutation({
-    mutationFn: () => udsClient.createSnapshot('Quick snapshot from dashboard'),
-    onSuccess: (snapshot) => {
-      toast.success('Snapshot created successfully', {
-        description: `Snapshot ${snapshot.id.slice(0, 8)} is being processed`,
-      })
-      queryClient.invalidateQueries({ queryKey: ['snapshots'] })
-      queryClient.invalidateQueries({ queryKey: ['status'] })
-      queryClient.invalidateQueries({ queryKey: ['activity'] })
-    },
-    onError: (error) => {
-      toast.error('Failed to create snapshot', {
-        description: error.message,
-      })
-    },
-  })
+  const capture = () =>
+    createSnapshotMutation.mutate(
+      { message: 'Quick snapshot from dashboard' },
+      {
+        onSuccess: (snapshot) =>
+          toast.success('Snapshot completed', {
+            id: RESULT_TOAST.snapshot,
+            description: `${snapshot.message ?? snapshot.id}: ${snapshot.package_count} packages, ${snapshot.file_count} files`,
+          }),
+        onError: (error) => toast.error('Snapshot failed', { id: RESULT_TOAST.snapshot, description: error.message }),
+      },
+    )
 
-  const triggerSyncMutation = useMutation({
-    mutationFn: () => udsClient.triggerSync(),
-    onSuccess: () => {
-      toast.success('Sync started successfully')
-      queryClient.invalidateQueries({ queryKey: ['status'] })
-      queryClient.invalidateQueries({ queryKey: ['activity'] })
-    },
-    onError: (error) => {
-      toast.error('Failed to start sync', {
-        description: error.message,
-      })
-    },
-  })
+  const sync = () =>
+    triggerSyncMutation.mutate(undefined, {
+      onSuccess: (result) => toast.success('Sync completed', { id: RESULT_TOAST.sync, description: result.message }),
+      onError: (error) => toast.error('Sync failed', { id: RESULT_TOAST.sync, description: error.message }),
+    })
 
   const handleAction = (action: string, path?: string) => {
     switch (action) {
       case 'capture':
-        createSnapshotMutation.mutate()
+        capture()
         break
       case 'sync':
-        triggerSyncMutation.mutate()
+        sync()
         break
       case 'navigate':
         if (path) {
@@ -179,11 +168,19 @@ export function QuickActionsCard() {
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <p className="text-muted-foreground">Today</p>
-                <p className="font-medium">2 snapshots</p>
+                <p className="font-medium">{metrics ? `${metrics.snapshots_today} snapshots` : '-'}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">This week</p>
-                <p className="font-medium">8 snapshots</p>
+                <p className="font-medium">{metrics ? `${metrics.snapshots_this_week} snapshots` : '-'}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Storage</p>
+                <p className="font-medium">{metrics ? `${(metrics.storage_used / 1024 / 1024).toFixed(1)} MB` : '-'}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Sync health</p>
+                <p className="font-medium">{metrics ? `${metrics.sync_health}%` : '-'}</p>
               </div>
             </div>
           </motion.div>

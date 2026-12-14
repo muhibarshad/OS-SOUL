@@ -316,8 +316,8 @@ test.describe('Snapshots E2E Tests', () => {
       
       // Intercept API call
       window.fetch = new Proxy(window.fetch, {
-        apply(target, thisArg, args) {
-          if (args[0].includes('/api/v1/snapshots')) {
+        apply(target, thisArg, args: Parameters<typeof fetch>) {
+          if (String(args[0]).includes('/api/v1/snapshots')) {
             return Promise.resolve(new Response(JSON.stringify(snapshots)))
           }
           return target.apply(thisArg, args)

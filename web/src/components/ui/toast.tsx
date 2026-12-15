@@ -1,5 +1,4 @@
-"use client"
-"use client"
+'use client'
 
 import * as React from "react"
 import * as ToastPrimitives from "@radix-ui/react-toast"

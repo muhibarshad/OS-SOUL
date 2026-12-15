@@ -1,4 +1,3 @@
-"use client"
 'use client'
 
 import { Button } from '@/components/ui/button'
@@ -17,7 +16,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { Badge } from '@/components/ui/badge'
-import { useMachines } from '@/hooks/use-api'
+import { useMachines, type SnapshotFilters } from '@/hooks/use-api'
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { 
@@ -30,17 +29,13 @@ import {
 } from 'lucide-react'
 
 interface SnapshotsFilterBarProps {
-  filters: {
-    machine?: string
-    tags?: string[]
-    dateFrom?: string
-    dateTo?: string
-  }
-  onFiltersChange: (filters: any) => void
+  filters: SnapshotFilters
+  onFiltersChange: (filters: SnapshotFilters) => void
   compareMode: boolean
   onToggleCompareMode: () => void
   selectedForComparison: string[]
   onClearComparison: () => void
+  onStartComparison: () => void
 }
 
 export function SnapshotsFilterBar({
@@ -49,7 +44,8 @@ export function SnapshotsFilterBar({
   compareMode,
   onToggleCompareMode,
   selectedForComparison,
-  onClearComparison
+  onClearComparison,
+  onStartComparison,
 }: SnapshotsFilterBarProps) {
   const { data: machines } = useMachines()
   const [tagInput, setTagInput] = useState('')
@@ -165,7 +161,7 @@ export function SnapshotsFilterBar({
           <Button variant="outline" className="gap-2">
             <Tag className="h-4 w-4" />
             Tags
-            {filters.tags?.length && (
+            {!!filters.tags?.length && (
               <Badge variant="secondary" className="ml-1">
                 {filters.tags.length}
               </Badge>
@@ -179,7 +175,9 @@ export function SnapshotsFilterBar({
                 placeholder="Add tag..."
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value)}
-                onKeyPress={(e) => e.key === 'Enter' && handleAddTag()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddTag()
+                }}
               />
               <Button onClick={handleAddTag} size="sm">
                 Add
@@ -220,6 +218,13 @@ export function SnapshotsFilterBar({
           </Badge>
         )}
       </Button>
+
+      {compareMode && selectedForComparison.length === 2 && (
+        <Button size="sm" onClick={onStartComparison} className="gap-2">
+          <GitCompare className="h-3 w-3" />
+          Compare selected
+        </Button>
+      )}
 
       {/* Clear Comparison */}
       {selectedForComparison.length > 0 && (

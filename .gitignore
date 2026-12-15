@@ -1,7 +1,6 @@
 # Rust
 /target/
 **/*.rs.bk
-Cargo.lock
 .cargo/
 .rustup/
 
@@ -38,7 +37,6 @@ dist/
 Thumbs.db
 
 # Build outputs
-packages/
 /target/
 
 # Logs
@@ -60,3 +58,6 @@ coverage/
 # Backup files
 *.bak
 *.backup
+
+# Vercel
+.vercel/

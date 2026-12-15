@@ -9,6 +9,8 @@ export interface Status {
   vault_status: 'locked' | 'unlocked'
   total_files: number
   sync_progress?: number
+  machine_id: string
+  watching: number
 }
 
 export interface Snapshot {
@@ -57,6 +59,7 @@ export interface Machine {
   sync_status?: 'idle' | 'syncing' | 'error' | 'completed'
   ip_address?: string
   is_unique_to_machine?: boolean
+  is_current?: boolean
 }
 
 export interface Package {
@@ -174,12 +177,6 @@ export interface VaultEntry {
   created_at: string
   updated_at: string
   snapshot_id: string
-}
-
-export interface WebSocketEvent {
-  type: 'snapshot_started' | 'snapshot_completed' | 'snapshot_failed' | 'sync_started' | 'sync_completed' | 'sync_failed' | 'sync_progress'
-  data: any
-  timestamp: string
 }
 
 // Dashboard Types
@@ -316,3 +313,131 @@ export interface VaultAuditLog {
   user: string
   ip_address?: string
 }
+
+export interface VaultStatusResponse extends VaultStatus {
+  initialized: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Extra shapes from docs/API.md
+// ---------------------------------------------------------------------------
+
+export interface ApiEnvelope<T> {
+  success: boolean
+  data: T | null
+  error: string | null
+  timestamp?: string
+}
+
+export interface HealthInfo {
+  status: string
+  version: string
+  hostname: string
+  machine_id: string
+}
+
+export interface RestoreRequest {
+  snapshot_id: string
+  restore_files?: boolean
+  restore_packages?: boolean
+  dry_run?: boolean
+  create_backups?: boolean
+}
+
+export interface RestorePlanFile {
+  path: string
+  action: 'create' | 'update' | 'unchanged'
+  size: number
+}
+
+export interface RestorePlanPackage {
+  manager: string
+  name: string
+  version: string
+}
+
+export interface RestorePlan extends RestoreOperation {
+  dry_run: boolean
+  files: RestorePlanFile[]
+  packages: RestorePlanPackage[]
+  script: string
+  backup_dir: string | null
+}
+
+export interface FilesRestoreRequest {
+  snapshot_id: string
+  paths: string[]
+  create_backups?: boolean
+}
+
+export interface FilesRestoreResult {
+  restored: string[]
+  backup_dir: string | null
+}
+
+export interface MachineComparison {
+  machine_a: Machine
+  machine_b: Machine
+  only_in_a: Package[]
+  only_in_b: Package[]
+  version_differences: Array<{ name: string; manager: string; version_a: string; version_b: string }>
+  common_count: number
+}
+
+export interface SyncStatus {
+  configured: boolean
+  remote_url: string
+  last_sync: string | null
+  state: 'idle' | 'syncing' | 'error'
+  last_error: string | null
+  ahead: number
+  behind: number
+}
+
+export interface SyncResult {
+  pushed: boolean
+  pulled: boolean
+  commit: string | null
+  machines: number
+  message: string
+}
+
+export interface SyncTestResult {
+  ok: boolean
+  message: string
+}
+
+export type ChartRange = '7d' | '30d' | '90d'
+
+export type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K]
+}
+
+// ---------------------------------------------------------------------------
+// WebSocket messages (`/ws?token=`)
+// ---------------------------------------------------------------------------
+
+export interface WsEventMap {
+  connection_status: { connected: boolean; machine_id: string; hostname: string }
+  snapshot_started: Record<string, unknown>
+  snapshot_progress: { progress: number; stage: string }
+  snapshot_completed: { snapshot: Snapshot }
+  snapshot_failed: { error: string }
+  sync_started: Record<string, unknown>
+  sync_progress: { progress: number; stage: string }
+  sync_completed: { result: SyncResult }
+  sync_failed: { error: string }
+  restore_started: { operation_id: string; snapshot_id: string }
+  restore_progress: { progress: number; stage: string }
+  restore_completed: { plan: RestorePlan }
+  restore_failed: { error: string }
+  file_changed: { path: string; change_type: 'created' | 'modified' | 'deleted' }
+  packages_changed: { source: string }
+  system_status: { status: Status }
+}
+
+export type WsMessageType = keyof WsEventMap
+
+export type WsMessage = {
+  [K in WsMessageType]: { type: K; data: WsEventMap[K]; timestamp: string }
+}[WsMessageType]

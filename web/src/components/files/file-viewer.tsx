@@ -1,41 +1,37 @@
-"use client"
-"use client"
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import dynamic from 'next/dynamic'
+import { useTheme } from 'next-themes'
+import { motion } from 'framer-motion'
+import { formatDistanceToNow, format } from 'date-fns'
+import { toast } from 'sonner'
+import {
+  Binary,
+  Calendar,
+  Download,
+  Edit,
+  FileText,
+  HardDrive,
+  Hash,
+  History,
+  RotateCcw,
+  Save,
+  X,
+} from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useFileContent, useFileHistory } from '@/hooks/use-api'
+import { useFileContent, useFileHistory, useLiveFile, useRestoreFiles, useWriteLiveFile } from '@/hooks/use-api'
 import { udsClient } from '@/lib/api'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
-import { formatDistanceToNow, format } from 'date-fns'
-import { toast } from 'sonner'
-import { 
-  Edit, 
-  Save, 
-  X, 
-  Download, 
-  RotateCcw, 
-  History, 
-  FileText,
-  Binary,
-  Hash,
-  Calendar,
-  HardDrive,
-  Eye,
-  EyeOff
-} from 'lucide-react'
-import { FileTreeNode } from '@/types'
-import dynamic from 'next/dynamic'
+import type { FileContent, FileTreeNode } from '@/types'
 
-// Dynamically import Monaco Editor to avoid SSR issues
+// Monaco touches window; load it on the client only.
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
   ssr: false,
-  loading: () => <div className="h-96 flex items-center justify-center">Loading editor...</div>
+  loading: () => <div className="flex h-96 items-center justify-center text-sm text-muted-foreground">Loading editor...</div>,
 })
 
 interface FileViewerProps {
@@ -43,249 +39,205 @@ interface FileViewerProps {
   filePath: string
   fileNode: FileTreeNode
   onClose: () => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
-const getLanguageFromPath = (path: string): string => {
-  const ext = path.split('.').pop()?.toLowerCase()
-  const languageMap: Record<string, string> = {
-    'js': 'javascript',
-    'jsx': 'javascript',
-    'ts': 'typescript',
-    'tsx': 'typescript',
-    'py': 'python',
-    'java': 'java',
-    'cpp': 'cpp',
-    'c': 'c',
-    'rs': 'rust',
-    'go': 'go',
-    'php': 'php',
-    'rb': 'ruby',
-    'json': 'json',
-    'yml': 'yaml',
-    'yaml': 'yaml',
-    'toml': 'toml',
-    'xml': 'xml',
-    'html': 'html',
-    'css': 'css',
-    'scss': 'scss',
-    'sass': 'sass',
-    'md': 'markdown',
-    'sql': 'sql',
-    'sh': 'shell',
-    'bash': 'shell',
-    'dockerfile': 'dockerfile',
-    'env': 'shell'
-  }
-  return languageMap[ext || ''] || 'plaintext'
+const LANGUAGES: Record<string, string> = {
+  js: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript', py: 'python', rs: 'rust', go: 'go',
+  rb: 'ruby', json: 'json', yml: 'yaml', yaml: 'yaml', toml: 'ini', ini: 'ini', xml: 'xml', html: 'html', css: 'css',
+  md: 'markdown', sql: 'sql', sh: 'shell', bash: 'shell', zsh: 'shell', lua: 'lua', conf: 'ini',
+}
+
+export function getLanguageFromPath(path: string): string {
+  const name = path.split('/').pop() ?? ''
+  if (/^\.(bash|zsh)(rc|_profile|_aliases)$|^\.profile$/.test(name)) return 'shell'
+  if (name === '.gitconfig' || name === 'config') return 'ini'
+  const ext = name.includes('.') ? name.split('.').pop()?.toLowerCase() : undefined
+  return (ext && LANGUAGES[ext]) || 'plaintext'
 }
 
 const formatFileSize = (bytes: number): string => {
-  if (bytes === 0) return '0 B'
+  if (!bytes) return '0 B'
   const k = 1024
   const sizes = ['B', 'KB', 'MB', 'GB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
+  const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)))
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`
 }
 
-export function FileViewer({ snapshotId, filePath, fileNode, onClose }: FileViewerProps) {
-  const { data: fileContent, isLoading, error } = useFileContent(snapshotId, filePath)
+function CodeView({
+  content,
+  path,
+  readOnly,
+  onChange,
+}: {
+  content: string
+  path: string
+  readOnly: boolean
+  onChange?: (value: string) => void
+}) {
+  const { resolvedTheme } = useTheme()
+  return (
+    <MonacoEditor
+      height="420px"
+      language={getLanguageFromPath(path)}
+      value={content}
+      theme={resolvedTheme === 'dark' ? 'vs-dark' : 'light'}
+      onChange={(value) => onChange?.(value ?? '')}
+      options={{
+        readOnly,
+        minimap: { enabled: false },
+        lineNumbers: 'on',
+        scrollBeyondLastLine: false,
+        automaticLayout: true,
+        fontSize: 13,
+        tabSize: 2,
+        wordWrap: 'on',
+        renderWhitespace: 'selection',
+      }}
+    />
+  )
+}
+
+function BinaryNotice({ file, onDownload }: { file: FileContent; onDownload?: () => void }) {
+  return (
+    <div className="flex h-64 items-center justify-center">
+      <div className="text-center text-muted-foreground">
+        <Binary className="mx-auto mb-4 h-12 w-12 opacity-50" />
+        <p>Binary file cannot be previewed</p>
+        <p className="text-sm">Size: {formatFileSize(file.size)}</p>
+        {onDownload && (
+          <Button variant="outline" className="mt-4" onClick={onDownload}>
+            <Download className="mr-2 h-4 w-4" />
+            Download
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function FileViewer({ snapshotId, filePath, fileNode, onClose, onDirtyChange }: FileViewerProps) {
+  const { data: fileContent, isPending, error } = useFileContent(snapshotId, filePath)
   const { data: fileHistory } = useFileHistory(snapshotId, filePath)
-  const [isEditing, setIsEditing] = useState(false)
-  const [editedContent, setEditedContent] = useState('')
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
-  const [showMinimap, setShowMinimap] = useState(true)
-  const [wordWrap, setWordWrap] = useState(false)
-  const queryClient = useQueryClient()
+  const [tab, setTab] = useState('snapshot')
+  const live = useLiveFile(filePath, tab === 'disk')
+  const writeLive = useWriteLiveFile()
+  const restoreFiles = useRestoreFiles()
+  const [draft, setDraft] = useState<string | null>(null)
 
-  const saveFileMutation = useMutation({
-    mutationFn: (content: string) => udsClient.updateFileContent(snapshotId, filePath, content),
-    onSuccess: () => {
-      toast.success('File saved successfully')
-      setIsEditing(false)
-      setHasUnsavedChanges(false)
-      queryClient.invalidateQueries({ queryKey: ['file-content', snapshotId, filePath] })
-      // Clear localStorage draft
-      localStorage.removeItem(`draft_${snapshotId}_${filePath}`)
-    },
-    onError: (error) => {
-      toast.error('Failed to save file', {
-        description: error.message,
-      })
-    },
-  })
-
-  const restoreFileMutation = useMutation({
-    mutationFn: () => udsClient.restoreFile(snapshotId, filePath),
-    onSuccess: () => {
-      toast.success('File restored to system')
-    },
-    onError: (error) => {
-      toast.error('Failed to restore file', {
-        description: error.message,
-      })
-    },
-  })
-
-  // Load draft from localStorage
-  useEffect(() => {
-    if (fileContent && !isEditing) {
-      const draftKey = `draft_${snapshotId}_${filePath}`
-      const draft = localStorage.getItem(draftKey)
-      if (draft && draft !== fileContent.content) {
-        setEditedContent(draft)
-        setHasUnsavedChanges(true)
-      } else {
-        setEditedContent(fileContent.content)
-      }
-    }
-  }, [fileContent, snapshotId, filePath, isEditing])
-
-  // Save draft to localStorage
-  useEffect(() => {
-    if (isEditing && editedContent !== fileContent?.content) {
-      const draftKey = `draft_${snapshotId}_${filePath}`
-      localStorage.setItem(draftKey, editedContent)
-      setHasUnsavedChanges(true)
-    }
-  }, [editedContent, fileContent?.content, isEditing, snapshotId, filePath])
-
-  const handleEdit = () => {
-    setIsEditing(true)
-    setEditedContent(fileContent?.content || '')
-  }
-
-  const handleSave = () => {
-    saveFileMutation.mutate(editedContent)
-  }
-
-  const handleDiscardChanges = () => {
-    setEditedContent(fileContent?.content || '')
-    setIsEditing(false)
-    setHasUnsavedChanges(false)
-    localStorage.removeItem(`draft_${snapshotId}_${filePath}`)
+  const setDirty = (value: string | null) => {
+    setDraft(value)
+    onDirtyChange?.(value !== null && value !== live.data?.content)
   }
 
   const handleDownload = async () => {
     try {
-      const blob = await udsClient.downloadFile(snapshotId, filePath)
+      const blob = await udsClient.downloadSnapshotFile(snapshotId, filePath)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = fileNode.name
+      a.download = fileNode.name.replace(/^\./, '_.')
       document.body.appendChild(a)
       a.click()
-      document.body.removeChild(a)
+      a.remove()
       URL.revokeObjectURL(url)
-      toast.success('File downloaded')
     } catch (err) {
-      toast.error('Failed to download file', {
-        description: err instanceof Error ? err.message : 'Unknown error'
-      })
+      toast.error('Failed to download file', { description: err instanceof Error ? err.message : String(err) })
     }
   }
 
   const handleRestore = () => {
-    if (confirm(`Are you sure you want to restore "${fileNode.name}" to your system?`)) {
-      restoreFileMutation.mutate()
-    }
+    if (!confirm(`Overwrite ${filePath} on this machine with the version from this snapshot? The current file is backed up first.`)) return
+    restoreFiles.mutate(
+      { snapshot_id: snapshotId, paths: [filePath], create_backups: true },
+      {
+        onSuccess: (res) =>
+          toast.success(`Restored ${filePath}`, {
+            description: res.backup_dir ? `Previous version saved in ${res.backup_dir}` : undefined,
+          }),
+        onError: (e) => toast.error('Failed to restore file', { description: e.message }),
+      },
+    )
   }
 
-  if (isLoading) {
+  const handleSaveLive = () => {
+    if (draft === null) return
+    writeLive.mutate(
+      { path: filePath, content: draft },
+      {
+        onSuccess: () => {
+          toast.success(`Saved ${filePath}`)
+          setDirty(null)
+        },
+        onError: (e) => toast.error('Failed to save file', { description: e.message }),
+      },
+    )
+  }
+
+  if (isPending) {
     return (
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        className="h-full flex flex-col"
-      >
-        <div className="flex items-center justify-between p-4 border-b">
+      <div className="flex h-full flex-col">
+        <div className="flex items-center justify-between border-b p-4">
           <Skeleton className="h-6 w-48" />
           <Skeleton className="h-8 w-8" />
         </div>
-        <div className="flex-1 p-4">
-          <Skeleton className="h-full w-full" />
+        <div className="p-4">
+          <Skeleton className="h-96 w-full" />
         </div>
-      </motion.div>
+      </div>
     )
   }
 
   if (error || !fileContent) {
     return (
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        className="h-full flex flex-col"
-      >
-        <div className="flex items-center justify-between p-4 border-b">
-          <h2 className="text-lg font-semibold">Error Loading File</h2>
+      <div className="flex h-full flex-col">
+        <div className="flex items-center justify-between border-b p-4">
+          <h2 className="text-lg font-semibold">Error loading file</h2>
           <Button variant="ghost" size="sm" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
         </div>
-        <div className="flex-1 flex items-center justify-center">
-          <div className="text-center text-muted-foreground">
-            <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
+        <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
+          <div>
+            <FileText className="mx-auto mb-4 h-12 w-12 opacity-50" />
             <p>Failed to load file content</p>
             <p className="text-sm">{error?.message}</p>
           </div>
         </div>
-      </motion.div>
+      </div>
     )
   }
 
-  const isImage = fileContent.mime_type.startsWith('image/')
-  const isText = !fileContent.is_binary
-  const language = getLanguageFromPath(filePath)
+  const liveFile = live.data
+  const liveChanged = !!liveFile && !liveFile.is_binary && liveFile.hash !== fileContent.hash
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      className="h-full flex flex-col"
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b">
-        <div className="flex items-center gap-2">
-          <FileText className="h-5 w-5" />
-          <h2 className="text-lg font-semibold truncate">{fileNode.name}</h2>
-          {hasUnsavedChanges && (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex h-full flex-col">
+      <div className="flex items-center justify-between gap-2 border-b p-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <FileText className="h-5 w-5 shrink-0" />
+          <h2 className="truncate font-mono text-base font-semibold" title={filePath}>
+            {filePath}
+          </h2>
+          {draft !== null && (
             <Badge variant="secondary" className="text-xs">
               Unsaved
             </Badge>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          {isText && !isEditing && (
-            <Button variant="outline" size="sm" onClick={handleEdit}>
-              <Edit className="h-4 w-4 mr-2" />
-              Edit
-            </Button>
-          )}
-          {isEditing && (
-            <>
-              <Button 
-                variant="outline" 
-                size="sm" 
-                onClick={handleDiscardChanges}
-                disabled={saveFileMutation.isPending}
-              >
-                <X className="h-4 w-4 mr-2" />
-                Discard
-              </Button>
-              <Button 
-                size="sm" 
-                onClick={handleSave}
-                disabled={saveFileMutation.isPending || !hasUnsavedChanges}
-              >
-                <Save className="h-4 w-4 mr-2" />
-                {saveFileMutation.isPending ? 'Saving...' : 'Save'}
-              </Button>
-            </>
-          )}
-          <Button variant="outline" size="sm" onClick={handleDownload}>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleDownload} title="Download the snapshot version">
             <Download className="h-4 w-4" />
           </Button>
-          <Button variant="outline" size="sm" onClick={handleRestore}>
-            <RotateCcw className="h-4 w-4" />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRestore}
+            disabled={restoreFiles.isPending}
+            title="Restore this version onto the machine"
+          >
+            <RotateCcw className="mr-1 h-4 w-4" />
+            Restore
           </Button>
           <Button variant="ghost" size="sm" onClick={onClose}>
             <X className="h-4 w-4" />
@@ -293,210 +245,156 @@ export function FileViewer({ snapshotId, filePath, fileNode, onClose }: FileView
         </div>
       </div>
 
-      {/* Content */}
-      <div className="flex-1 overflow-hidden">
-        <Tabs defaultValue="content" className="h-full flex flex-col">
-          <TabsList className="mx-4 mt-2">
-            <TabsTrigger value="content">Content</TabsTrigger>
-            <TabsTrigger value="metadata">Metadata</TabsTrigger>
-            {fileHistory && fileHistory.length > 0 && (
-              <TabsTrigger value="history">History</TabsTrigger>
-            )}
-          </TabsList>
+      <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col">
+        <TabsList className="mx-4 mt-2 w-fit">
+          <TabsTrigger value="snapshot">In snapshot</TabsTrigger>
+          <TabsTrigger value="disk">On disk now</TabsTrigger>
+          <TabsTrigger value="metadata">Metadata</TabsTrigger>
+          <TabsTrigger value="history">History{fileHistory?.length ? ` (${fileHistory.length})` : ''}</TabsTrigger>
+        </TabsList>
 
-          <TabsContent value="content" className="flex-1 mt-2 mx-4 mb-4">
-            <Card className="h-full">
-              <CardContent className="p-0 h-full">
-                {isImage ? (
-                  <div className="h-full flex items-center justify-center p-4">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`data:${fileContent.mime_type};base64,${btoa(fileContent.content)}`}
-                      alt={fileNode.name}
-                      className="max-w-full max-h-full object-contain"
-                    />
-                  </div>
-                ) : isText ? (
-                  <div className="h-full flex flex-col">
-                    {/* Editor Controls */}
-                    {isEditing && (
-                      <div className="flex items-center gap-2 p-2 border-b bg-muted/50">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setShowMinimap(!showMinimap)}
-                        >
-                          {showMinimap ? <EyeOff className="h-3 w-3 mr-1" /> : <Eye className="h-3 w-3 mr-1" />}
-                          Minimap
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setWordWrap(!wordWrap)}
-                        >
-                          Word Wrap
-                        </Button>
-                        <div className="flex-1" />
-                        <Badge variant="outline" className="text-xs">
-                          {language}
-                        </Badge>
-                      </div>
-                    )}
-                    
-                    {/* Monaco Editor */}
-                    <div className="flex-1">
-                      <MonacoEditor
-                        height="100%"
-                        language={language}
-                        value={isEditing ? editedContent : fileContent.content}
-                        onChange={(value) => setEditedContent(value || '')}
-                        options={{
-                          readOnly: !isEditing,
-                          minimap: { enabled: showMinimap },
-                          wordWrap: wordWrap ? 'on' : 'off',
-                          lineNumbers: 'on',
-                          scrollBeyondLastLine: false,
-                          automaticLayout: true,
-                          theme: 'vs-dark', // You can make this dynamic based on theme
-                          fontSize: 14,
-                          tabSize: 2,
-                          insertSpaces: true,
-                          detectIndentation: true,
-                          folding: true,
-                          foldingHighlight: true,
-                          showFoldingControls: 'always',
-                          matchBrackets: 'always',
-                          renderWhitespace: 'selection',
-                          cursorBlinking: 'smooth',
-                          cursorSmoothCaretAnimation: 'on',
-                          smoothScrolling: true,
-                          contextmenu: true,
-                          mouseWheelZoom: true,
-                          quickSuggestions: isEditing,
-                          suggestOnTriggerCharacters: isEditing,
-                          acceptSuggestionOnEnter: isEditing ? 'on' : 'off',
-                          hover: { enabled: true },
-                          parameterHints: { enabled: isEditing },
-                          formatOnPaste: isEditing,
-                          formatOnType: isEditing
-                        }}
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="h-full flex items-center justify-center">
-                    <div className="text-center text-muted-foreground">
-                      <Binary className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                      <p>Binary file cannot be previewed</p>
-                      <p className="text-sm">Size: {formatFileSize(fileContent.size)}</p>
-                      <Button variant="outline" className="mt-4" onClick={handleDownload}>
-                        <Download className="h-4 w-4 mr-2" />
-                        Download to view
+        <TabsContent value="snapshot" className="mx-4 mb-4 mt-2">
+          <Card>
+            <CardContent className="p-0">
+              {fileContent.is_binary ? (
+                <BinaryNotice file={fileContent} onDownload={handleDownload} />
+              ) : (
+                <CodeView content={fileContent.content} path={filePath} readOnly />
+              )}
+            </CardContent>
+          </Card>
+          <p className="mt-2 text-xs text-muted-foreground">Snapshot content is read-only. Edit the live file in the On disk tab.</p>
+        </TabsContent>
+
+        <TabsContent value="disk" className="mx-4 mb-4 mt-2 space-y-2">
+          {live.isPending ? (
+            <Skeleton className="h-96 w-full" />
+          ) : live.error || !liveFile ? (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                {live.error?.message ?? 'This file does not exist on this machine.'}
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  {liveChanged ? 'Differs from the snapshot version.' : 'Identical to the snapshot version.'}
+                </span>
+                {!liveFile.is_binary &&
+                  (draft === null ? (
+                    <Button variant="outline" size="sm" onClick={() => setDirty(liveFile.content)}>
+                      <Edit className="mr-1 h-3 w-3" />
+                      Edit
+                    </Button>
+                  ) : (
+                    <div className="flex gap-2">
+                      <Button variant="outline" size="sm" onClick={() => setDirty(null)} disabled={writeLive.isPending}>
+                        <X className="mr-1 h-3 w-3" />
+                        Discard
+                      </Button>
+                      <Button size="sm" onClick={handleSaveLive} disabled={writeLive.isPending || draft === liveFile.content}>
+                        <Save className="mr-1 h-3 w-3" />
+                        {writeLive.isPending ? 'Saving...' : 'Save to disk'}
                       </Button>
                     </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="metadata" className="flex-1 mt-2 mx-4 mb-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>File Metadata</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-muted-foreground" />
-                    <div>
-                      <p className="text-sm text-muted-foreground">Path</p>
-                      <code className="text-sm">{filePath}</code>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <HardDrive className="h-4 w-4 text-muted-foreground" />
-                    <div>
-                      <p className="text-sm text-muted-foreground">Size</p>
-                      <p className="font-medium">{formatFileSize(fileContent.size)}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-muted-foreground" />
-                    <div>
-                      <p className="text-sm text-muted-foreground">Last Modified</p>
-                      <p className="font-medium">
-                        {format(new Date(fileContent.last_modified), 'PPp')}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatDistanceToNow(new Date(fileContent.last_modified), { addSuffix: true })}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Hash className="h-4 w-4 text-muted-foreground" />
-                    <div>
-                      <p className="text-sm text-muted-foreground">SHA-256</p>
-                      <code className="text-xs font-mono">{fileContent.hash}</code>
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-muted-foreground">MIME Type</p>
-                    <Badge variant="outline">{fileContent.mime_type}</Badge>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Encoding</p>
-                    <Badge variant="outline">{fileContent.encoding}</Badge>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {fileHistory && fileHistory.length > 0 && (
-            <TabsContent value="history" className="flex-1 mt-2 mx-4 mb-4">
+                  ))}
+              </div>
               <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <History className="h-5 w-5" />
-                    Git History
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    {fileHistory.map((commit: any, index: number) => (
-                      <div key={commit.commit} className="flex items-start gap-3 pb-4 border-b last:border-0">
-                        <div className="w-2 h-2 rounded-full bg-primary mt-2" />
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <code className="text-xs bg-muted px-2 py-1 rounded">
-                              {commit.commit.slice(0, 8)}
-                            </code>
-                            <Badge 
-                              variant={commit.changes === 'added' ? 'default' : 
-                                     commit.changes === 'modified' ? 'secondary' : 'destructive'}
-                              className="text-xs"
-                            >
-                              {commit.changes}
-                            </Badge>
-                          </div>
-                          <p className="font-medium">{commit.message}</p>
-                          <p className="text-sm text-muted-foreground">
-                            by {commit.author} • {formatDistanceToNow(new Date(commit.date), { addSuffix: true })}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                <CardContent className="p-0">
+                  {liveFile.is_binary ? (
+                    <BinaryNotice file={liveFile} />
+                  ) : (
+                    <CodeView
+                      content={draft ?? liveFile.content}
+                      path={filePath}
+                      readOnly={draft === null}
+                      onChange={(v) => setDirty(v)}
+                    />
+                  )}
                 </CardContent>
               </Card>
-            </TabsContent>
+            </>
           )}
-        </Tabs>
-      </div>
+        </TabsContent>
+
+        <TabsContent value="metadata" className="mx-4 mb-4 mt-2">
+          <Card>
+            <CardContent className="grid grid-cols-1 gap-4 pt-6 md:grid-cols-2">
+              <Meta icon={FileText} label="Path">
+                <code className="text-sm">{filePath}</code>
+              </Meta>
+              <Meta icon={HardDrive} label="Size">
+                {formatFileSize(fileContent.size)}
+              </Meta>
+              <Meta icon={Calendar} label="Last modified">
+                {format(new Date(fileContent.last_modified), 'PPp')}
+                <span className="block text-xs text-muted-foreground">
+                  {formatDistanceToNow(new Date(fileContent.last_modified), { addSuffix: true })}
+                </span>
+              </Meta>
+              <Meta icon={Hash} label="SHA-256">
+                <code className="break-all font-mono text-xs">{fileContent.hash}</code>
+              </Meta>
+              <div className="flex gap-2">
+                <Badge variant="outline">{fileContent.mime_type}</Badge>
+                <Badge variant="outline">{fileContent.encoding}</Badge>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="history" className="mx-4 mb-4 mt-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <History className="h-5 w-5" />
+                Snapshots where this file changed
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {!fileHistory?.length ? (
+                <p className="text-sm text-muted-foreground">No history recorded.</p>
+              ) : (
+                <div className="space-y-4">
+                  {fileHistory.map((entry) => (
+                    <div key={entry.commit} className="flex items-start gap-3 border-b pb-4 last:border-0">
+                      <div className="mt-2 h-2 w-2 rounded-full bg-primary" />
+                      <div className="flex-1">
+                        <div className="mb-1 flex items-center gap-2">
+                          <code className="rounded bg-muted px-2 py-1 text-xs">{entry.commit.slice(0, 12)}</code>
+                          <Badge
+                            variant={entry.changes === 'added' ? 'default' : entry.changes === 'modified' ? 'secondary' : 'destructive'}
+                            className="text-xs"
+                          >
+                            {entry.changes}
+                          </Badge>
+                        </div>
+                        <p className="font-medium">{entry.message}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {entry.author} · {formatDistanceToNow(new Date(entry.date), { addSuffix: true })}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </motion.div>
+  )
+}
+
+function Meta({ icon: Icon, label, children }: { icon: typeof FileText; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2">
+      <Icon className="mt-0.5 h-4 w-4 text-muted-foreground" />
+      <div className="min-w-0">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <div className="font-medium">{children}</div>
+      </div>
+    </div>
   )
 }

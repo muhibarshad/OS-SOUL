@@ -5,12 +5,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StatusBadge } from '@/components/shared/status-badge'
-import { useSnapshot, usePackages } from '@/hooks/use-api'
-import { udsClient } from '@/lib/api'
-import { useMutation } from '@tanstack/react-query'
+import { useSnapshot } from '@/hooks/use-api'
+import { RestoreDialog } from '@/components/snapshots/restore-panel'
+import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { formatDistanceToNow, format } from 'date-fns'
-import { toast } from 'sonner'
 import { 
   RotateCcw, 
   X, 
@@ -32,30 +31,9 @@ interface SnapshotDetailPanelProps {
 const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8', '#82CA9D']
 
 export function SnapshotDetailPanel({ snapshotId, onClose }: SnapshotDetailPanelProps) {
-  const { data: snapshot, isLoading } = useSnapshot(snapshotId)
-  const { data: packages } = usePackages(snapshotId)
+  const { data: snapshot, isPending } = useSnapshot(snapshotId)
 
-  const restoreSnapshotMutation = useMutation({
-    mutationFn: (id: string) => udsClient.restoreSnapshot(id),
-    onSuccess: (operation) => {
-      toast.success('Restore operation started', {
-        description: `Operation ID: ${operation.id}`,
-      })
-    },
-    onError: (error) => {
-      toast.error('Failed to start restore', {
-        description: error.message,
-      })
-    },
-  })
-
-  const handleRestore = () => {
-    if (snapshot && confirm(`Are you sure you want to restore snapshot "${snapshot.message || snapshot.id.slice(0, 8)}"? This will overwrite your current environment.`)) {
-      restoreSnapshotMutation.mutate(snapshot.id)
-    }
-  }
-
-  if (isLoading) {
+  if (isPending) {
     return (
       <motion.div
         initial={{ opacity: 0, x: 20 }}
@@ -289,15 +267,24 @@ export function SnapshotDetailPanel({ snapshotId, onClose }: SnapshotDetailPanel
       {/* Actions */}
       <Card>
         <CardContent className="pt-6">
-          <Button 
-            onClick={handleRestore}
-            disabled={restoreSnapshotMutation.isPending}
-            className="w-full"
-            size="lg"
-          >
-            <RotateCcw className="h-4 w-4 mr-2" />
-            {restoreSnapshotMutation.isPending ? 'Starting Restore...' : 'Restore This Snapshot'}
-          </Button>
+          <div className="space-y-2">
+            <RestoreDialog
+              snapshotId={snapshot.id}
+              snapshotLabel={snapshot.message || `snapshot ${snapshot.id.slice(0, 8)}`}
+              trigger={
+                <Button className="w-full" size="lg">
+                  <RotateCcw className="h-4 w-4 mr-2" />
+                  Restore This Snapshot
+                </Button>
+              }
+            />
+            <Button variant="outline" className="w-full" asChild>
+              <Link href={`/snapshots/${snapshot.id}`}>
+                <FileText className="h-4 w-4 mr-2" />
+                Browse files &amp; packages
+              </Link>
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </motion.div>

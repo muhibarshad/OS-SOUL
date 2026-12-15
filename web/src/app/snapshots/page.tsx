@@ -8,71 +8,41 @@ import { SnapshotDetailPanel } from '@/components/snapshots/snapshot-detail-pane
 import { SnapshotComparison } from '@/components/snapshots/snapshot-comparison'
 import { ConnectionStatus } from '@/components/shared/connection-status'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useState, useEffect } from 'react'
 import { Snapshot } from '@/types'
 import { useWebSocketContext } from '@/components/providers/websocket-provider'
-import { useQueryClient } from '@tanstack/react-query'
-import { GitCompare, X, Camera, Sparkles } from 'lucide-react'
-import { toast } from 'sonner'
+import { useSnapshots, type SnapshotFilters } from '@/hooks/use-api'
+import { X, Sparkles } from 'lucide-react'
 
 export default function SnapshotsPage() {
-  const [filters, setFilters] = useState<{
-    machine?: string
-    tags?: string[]
-    dateFrom?: string
-    dateTo?: string
-  }>({})
+  const [filters, setFilters] = useState<SnapshotFilters>({})
   
   const [selectedSnapshot, setSelectedSnapshot] = useState<Snapshot | null>(null)
   const [compareMode, setCompareMode] = useState(false)
   const [selectedForComparison, setSelectedForComparison] = useState<string[]>([])
   const [showComparison, setShowComparison] = useState(false)
-  const [newSnapshotBanner, setNewSnapshotBanner] = useState<string | null>(null)
+  const [newSnapshotBanner, setNewSnapshotBanner] = useState<Snapshot | null>(null)
 
   const { lastMessage } = useWebSocketContext()
-  const queryClient = useQueryClient()
+  const { data: snapshots } = useSnapshots(filters)
 
-  // Handle real-time WebSocket events
+  // The diff endpoint expects a = older (base), b = newer.
+  const [compareBase, compareTarget] = [...selectedForComparison].sort((x, y) => {
+    const tx = snapshots?.find((s) => s.id === x)?.timestamp ?? ''
+    const ty = snapshots?.find((s) => s.id === y)?.timestamp ?? ''
+    return tx.localeCompare(ty)
+  })
+
+  // Toasts and query invalidation for WS events live in the websocket hook;
+  // here we only surface a banner for a freshly completed snapshot.
   useEffect(() => {
-    if (!lastMessage) return
-
-    switch (lastMessage.type) {
-      case 'snapshot_started':
-        toast.info('Creating snapshot...', {
-          description: lastMessage.data.description || 'Capturing system state'
-        })
-        break
-      case 'snapshot_progress':
-        const progress = lastMessage.data.progress || 0
-        toast.loading(`Snapshot progress: ${progress}%`, {
-          id: 'snapshot-progress',
-          duration: Infinity
-        })
-        break
-      case 'snapshot_created':
-        toast.dismiss('snapshot-progress')
-        toast.success('New snapshot created!', {
-          description: `${lastMessage.data.description || 'Untitled'} is now available`,
-          duration: 5000
-        })
-        
-        // Show banner for new snapshot
-        setNewSnapshotBanner(lastMessage.data.id)
-        setTimeout(() => setNewSnapshotBanner(null), 10000)
-        
-        // Invalidate queries to refresh the list
-        queryClient.invalidateQueries({ queryKey: ['snapshots'] })
-        queryClient.invalidateQueries({ queryKey: ['status'] })
-        break
-      case 'error':
-        toast.error('Snapshot operation failed', {
-          description: lastMessage.data.message || 'Please try again'
-        })
-        break
-    }
-  }, [lastMessage, queryClient])
+    if (lastMessage?.type !== 'snapshot_completed') return
+    const snapshot = lastMessage.data.snapshot
+    setNewSnapshotBanner(snapshot)
+    const timer = setTimeout(() => setNewSnapshotBanner(null), 10000)
+    return () => clearTimeout(timer)
+  }, [lastMessage])
 
   const handleSelectSnapshot = (snapshot: Snapshot) => {
     setSelectedSnapshot(snapshot)
@@ -143,7 +113,7 @@ export default function SnapshotsPage() {
                       New Snapshot Available
                     </p>
                     <p className="text-sm text-green-600 dark:text-green-400">
-                      A new snapshot has just been created and is ready to view
+                      {newSnapshotBanner.message || 'Untitled snapshot'} on {newSnapshotBanner.machine_name} is ready to view
                     </p>
                   </div>
                 </div>
@@ -151,11 +121,10 @@ export default function SnapshotsPage() {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    // Find and select the new snapshot
-                    queryClient.invalidateQueries({ queryKey: ['snapshots'] }).then(() => {
-                      // This would ideally select the specific snapshot
-                      setNewSnapshotBanner(null)
-                    })
+                    setCompareMode(false)
+                    setShowComparison(false)
+                    setSelectedSnapshot(newSnapshotBanner)
+                    setNewSnapshotBanner(null)
                   }}
                 >
                   View Now
@@ -192,6 +161,7 @@ export default function SnapshotsPage() {
           onToggleCompareMode={handleToggleCompareMode}
           selectedForComparison={selectedForComparison}
           onClearComparison={handleClearComparison}
+          onStartComparison={handleStartComparison}
         />
 
         {/* Main Content */}
@@ -239,8 +209,8 @@ export default function SnapshotsPage() {
               >
                 <div className="sticky top-6">
                   <SnapshotComparison
-                    snapshotA={selectedForComparison[0]}
-                    snapshotB={selectedForComparison[1]}
+                    snapshotA={compareBase}
+                    snapshotB={compareTarget}
                     onClose={handleCloseComparison}
                   />
                 </div>
@@ -262,7 +232,7 @@ export default function SnapshotsPage() {
                 <div>
                   <h4 className="font-medium">Compare Mode Active</h4>
                   <p className="text-sm opacity-90">
-                    Select up to 2 snapshots to compare their differences.
+                    Select 2 snapshots, then press Compare selected.
                   </p>
                   <p className="text-xs opacity-75 mt-1">
                     Selected: {selectedForComparison.length}/2
